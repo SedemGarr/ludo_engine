@@ -1,7 +1,15 @@
 name: ludo_engine
-description: Pure-Dart rules engine and AI for Simple Ludo. No Flutter or Firebase imports.
-version: 1.0.0
-publish_to: none
+description: >-
+  Ludo rules and computer players in pure Dart: twelve house rules, AI
+  personalities, deterministic turns and JSON for apps, servers and tests.
+version: 0.1.0
+repository: https://github.com/SedemGarr/ludo_engine
+issue_tracker: https://github.com/SedemGarr/ludo_engine/issues
+topics:
+  - ludo
+  - board-game
+  - game
+  - ai
 
 environment:
   sdk: ^3.10.1
