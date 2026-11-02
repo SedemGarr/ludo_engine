@@ -1,17 +1,28 @@
 import 'geometry.dart';
 import 'rules.dart';
 
+/// How a computer player treats other players' pieces. See [AiPlayer].
 enum Personality {
+  /// Never captures, except when bringing a piece out lands on someone.
   pacifist(4),
+
+  /// Weighs captures like any other move.
   averageJoe(0),
+
+  /// Goes out of its way to capture, especially whoever is winning.
   vicious(-4);
 
   /// Reputation a computer player starts with.
   final int baseline;
 
+  /// A personality starting at [baseline] reputation.
   const Personality(this.baseline);
 
+  /// Reputation at or beyond which a player turns [pacifist] (positive) or
+  /// [vicious] (negative), with [RuleSet.adaptiveAi].
   static const int threshold = 3;
+
+  /// Reputation never goes beyond this, either way.
   static const int limit = 6;
 
   /// Kicking lowers reputation, passing up a kick raises it.
@@ -22,16 +33,39 @@ enum Personality {
   }
 }
 
-enum Phase { roll, move, ended }
+/// Where the current turn has got to.
+enum Phase {
+  /// The current player rolls next.
+  roll,
 
+  /// The current player moves (or passes) with [GameState.die].
+  move,
+
+  /// The game is over.
+  ended,
+}
+
+/// What a player has done so far this game.
 final class SeatStats {
+  /// Times they rolled.
   final int rolls;
+
+  /// Sixes they rolled.
   final int sixes;
+
+  /// Opponents' pieces they captured.
   final int kicks;
+
+  /// Of their pieces captured by others.
   final int kicked;
+
+  /// Captures they could have made and didn't.
   final int missedKicks;
+
+  /// Pieces they brought home.
   final int piecesHome;
 
+  /// Stats, all zero by default.
   const SeatStats({
     this.rolls = 0,
     this.sixes = 0,
@@ -41,6 +75,7 @@ final class SeatStats {
     this.piecesHome = 0,
   });
 
+  /// These stats with the given ones changed.
   SeatStats copyWith({
     int? rolls,
     int? sixes,
@@ -57,6 +92,7 @@ final class SeatStats {
     piecesHome: piecesHome ?? this.piecesHome,
   );
 
+  /// These stats as JSON.
   Map<String, Object?> toJson() => {
     'rolls': rolls,
     'sixes': sixes,
@@ -66,6 +102,7 @@ final class SeatStats {
     'piecesHome': piecesHome,
   };
 
+  /// Reads stats written by [toJson]. Missing counts are zero.
   factory SeatStats.fromJson(Map<String, Object?> json) => SeatStats(
     rolls: json['rolls'] as int? ?? 0,
     sixes: json['sixes'] as int? ?? 0,
@@ -79,16 +116,36 @@ final class SeatStats {
 /// One player in the game. [id], [name] and [avatar] are carried for the UI
 /// and the server; the rules never look at them.
 final class Seat {
+  /// Who this is to the app or server, e.g. a user id. Unique in the game.
   final String id;
+
+  /// The name to show.
   final String name;
+
+  /// An avatar code for the UI.
   final int avatar;
+
+  /// 0 to 3. Sets where the seat's pieces start and its turn order.
   final int colour;
+
+  /// Played by the computer.
   final bool isAi;
+
+  /// The computer's personality, when [RuleSet.adaptiveAi] is off. With it on,
+  /// [reputation] decides; see [effectivePersonality].
   final Personality personality;
+
+  /// Goes down with every capture and up with every capture passed up,
+  /// between -[Personality.limit] and [Personality.limit].
   final int reputation;
+
+  /// Each piece's progress (see [Progress]), four of them.
   final List<int> pieces;
+
+  /// What this player has done so far.
   final SeatStats stats;
 
+  /// A player, with every piece in base unless [pieces] says otherwise.
   const Seat({
     required this.id,
     required this.name,
@@ -101,6 +158,7 @@ final class Seat {
     this.stats = const SeatStats(),
   });
 
+  /// A computer player, starting with its personality's reputation.
   factory Seat.ai({
     required String id,
     required String name,
@@ -117,16 +175,22 @@ final class Seat {
     reputation: personality.baseline,
   );
 
+  /// Whether every piece is home.
   bool get hasFinished => pieces.every((p) => p == Progress.home);
 
+  /// Whether any piece is out of base and not yet home.
   bool get hasPiecesInPlay => pieces.any(Progress.isInPlay);
 
   /// Total steps travelled, 0 at the start, 4 × 57 when finished.
   int get totalProgress => pieces.fold(0, (sum, p) => sum + (p == Progress.base ? 0 : p + 1));
 
+  /// The personality this seat plays with under [rules]: from [reputation]
+  /// with [RuleSet.adaptiveAi], otherwise [personality].
   Personality effectivePersonality(RuleSet rules) =>
       rules.adaptiveAi ? Personality.fromReputation(reputation) : personality;
 
+  /// This seat with the given fields changed. [reputation] is kept within
+  /// ±[Personality.limit].
   Seat copyWith({
     String? id,
     String? name,
@@ -148,6 +212,7 @@ final class Seat {
     stats: stats ?? this.stats,
   );
 
+  /// This seat as JSON.
   Map<String, Object?> toJson() => {
     'id': id,
     'name': name,
@@ -160,6 +225,7 @@ final class Seat {
     'stats': stats.toJson(),
   };
 
+  /// Reads a seat written by [toJson].
   factory Seat.fromJson(Map<String, Object?> json) => Seat(
     id: json['id'] as String,
     name: json['name'] as String? ?? '',
@@ -180,8 +246,10 @@ final class Seat {
 /// Everything the rules need to know about a game in progress. Immutable:
 /// [Engine.apply] returns a new state.
 final class GameState {
+  /// The JSON format's version, written as `v` by [toJson].
   static const int schemaVersion = 1;
 
+  /// The house rules for this game.
   final RuleSet rules;
 
   /// In turn order (by colour).
@@ -189,10 +257,14 @@ final class GameState {
 
   /// Index into [seats] of the player to act.
   final int turn;
+
+  /// Whether the current player rolls next or moves.
   final Phase phase;
 
   /// The roll waiting to be used, during [Phase.move].
   final int? die;
+
+  /// Sixes the current player has rolled in a row this turn.
   final int consecutiveSixes;
 
   /// Seat indices in the order they finished. Complete once [Phase.ended].
@@ -201,6 +273,7 @@ final class GameState {
   /// Bumped on every action, so the server can reject stale ones.
   final int seq;
 
+  /// A game state. Start a game with [Engine.newGame] rather than this.
   const GameState({
     required this.rules,
     required this.seats,
@@ -212,10 +285,13 @@ final class GameState {
     this.seq = 0,
   });
 
+  /// The player to act.
   Seat get current => seats[turn];
 
+  /// Whether the game has ended.
   bool get isOver => phase == Phase.ended;
 
+  /// The index of the seat with [Seat.id] [id], or null.
   int? seatIndexOf(String id) {
     final i = seats.indexWhere((s) => s.id == id);
     return i < 0 ? null : i;
@@ -228,6 +304,8 @@ final class GameState {
     }
   }
 
+  /// This state with the given fields changed. Pass `die: () => null` to
+  /// clear the die.
   GameState copyWith({
     RuleSet? rules,
     List<Seat>? seats,
@@ -248,8 +326,10 @@ final class GameState {
     seq: seq ?? this.seq,
   );
 
+  /// This state with the seat at [index] replaced by [seat].
   GameState replaceSeat(int index, Seat seat) => copyWith(seats: [...seats]..[index] = seat);
 
+  /// This state as JSON, for saving or sending.
   Map<String, Object?> toJson() => {
     'v': schemaVersion,
     'rules': rules.toJson(),
@@ -262,6 +342,7 @@ final class GameState {
     'seq': seq,
   };
 
+  /// Reads a state written by [toJson].
   factory GameState.fromJson(Map<String, Object?> json) => GameState(
     rules: RuleSet.fromJson((json['rules'] as Map<Object?, Object?>).cast<String, Object?>()),
     seats: [

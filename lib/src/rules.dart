@@ -21,7 +21,10 @@ final class RuleSet {
   /// With no pieces in play, the next roll is a six.
   final bool catchUpAssist;
 
+  /// Capturing a piece earns another roll.
   final bool extraTurnOnCapture;
+
+  /// Bringing a piece home earns another roll.
   final bool extraTurnOnHome;
 
   /// Computer players' personalities shift with how the game treats them.
@@ -34,6 +37,7 @@ final class RuleSet {
   /// computer players play it out.
   final bool endWhenHumansDone;
 
+  /// House rules. The defaults are the commonest way to play.
   const RuleSet({
     this.safeSquares = false,
     this.threeSixesForfeit = false,
@@ -49,6 +53,7 @@ final class RuleSet {
     this.endWhenHumansDone = true,
   });
 
+  /// These rules with the given ones changed.
   RuleSet copyWith({
     bool? safeSquares,
     bool? threeSixesForfeit,
@@ -77,6 +82,7 @@ final class RuleSet {
     endWhenHumansDone: endWhenHumansDone ?? this.endWhenHumansDone,
   );
 
+  /// These rules as JSON, keyed by field name.
   Map<String, Object?> toJson() => {
     'safeSquares': safeSquares,
     'threeSixesForfeit': threeSixesForfeit,

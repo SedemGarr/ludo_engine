@@ -12,22 +12,48 @@
 /// - 51–55: its home stretch
 /// - [Progress.home]: finished
 abstract final class Progress {
+  /// Waiting in base, until a six brings it out.
   static const int base = -100;
+
+  /// The ring cell just behind the start, reachable only backwards.
   static const int behindStart = -1;
+
+  /// The last ring cell before the home stretch.
   static const int lastRing = 50;
+
+  /// The first cell of the home stretch, where nobody can capture it.
   static const int firstStretch = 51;
+
+  /// Home: the piece has finished.
   static const int home = 56;
 
+  /// Whether progress [p] is on the shared ring, where pieces can meet.
   static bool isOnRing(int p) => p >= behindStart && p <= lastRing;
+
+  /// Whether progress [p] is out of base and not yet home.
   static bool isInPlay(int p) => p >= behindStart && p < home;
 }
 
+/// The board's layout: the shared ring, each colour's home stretch, base
+/// slots and centre, as grid cells. For drawing and animating; the rules
+/// only need [ringLength], [ringOffsetPerColour] and [isSafeRing].
 abstract final class BoardGeometry {
+  /// Cells along each side of the square grid.
   static const int gridSize = 15;
+
+  /// Cells in the whole grid.
   static const int cellCount = gridSize * gridSize;
+
+  /// Cells in the shared ring.
   static const int ringLength = 52;
+
+  /// Colours, and so the most players in a game.
   static const int colours = 4;
+
+  /// Pieces each player has.
   static const int piecesPerSeat = 4;
+
+  /// Ring cells between one colour's start and the next.
   static const int ringOffsetPerColour = 13;
 
   /// The shared ring, starting at colour 0's start cell, in travel order.
@@ -38,6 +64,7 @@ abstract final class BoardGeometry {
     103, 102, 101, 100, 99, 83, 68, 53, 38, 23, 8, 7, 6, //
   ];
 
+  /// Each colour's home stretch, five cells from the ring towards the centre.
   static const List<List<int>> stretches = [
     [22, 37, 52, 67, 82],
     [106, 107, 108, 109, 110],
@@ -45,6 +72,7 @@ abstract final class BoardGeometry {
     [118, 117, 116, 115, 114],
   ];
 
+  /// The cell where each colour's finished pieces are drawn.
   static const List<int> homes = [97, 111, 127, 113];
 
   /// Where each colour's four pieces wait in base.
@@ -58,6 +86,7 @@ abstract final class BoardGeometry {
   /// Top-left grid cell (row, col) of each colour's 6×6 base area.
   static const List<(int, int)> baseOrigins = [(0, 0), (9, 0), (9, 9), (0, 9)];
 
+  /// The ring index of [colour]'s start cell.
   static int startRing(int colour) => colour * ringOffsetPerColour;
 
   /// Ring index for a progress value, or null when the piece is off the ring.

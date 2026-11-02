@@ -3,10 +3,15 @@ import 'moves.dart';
 /// What happened, in order. The UI plays these back as animations and
 /// sounds; the server stores the latest batch for clients to replay.
 sealed class GameEvent {
+  /// An event.
   const GameEvent();
 
+  /// This event as JSON, for sending to players.
   Map<String, Object?> toJson();
 
+  /// Reads an event written by [toJson].
+  ///
+  /// Throws a [FormatException] for an unknown `type`.
   factory GameEvent.fromJson(Map<String, Object?> json) {
     int i(String key) => json[key] as int;
     return switch (json['type']) {
@@ -38,11 +43,19 @@ sealed class GameEvent {
   }
 }
 
+/// A player rolled the die.
 final class Rolled extends GameEvent {
+  /// Who rolled.
   final int seat;
+
+  /// The number rolled, 1 to 6.
   final int value;
+
+  /// A house rule made it a six ([RuleSet.startAssist] or
+  /// [RuleSet.catchUpAssist]), rather than the dice.
   final bool assisted;
 
+  /// [seat] rolled [value].
   const Rolled({required this.seat, required this.value, this.assisted = false});
 
   @override
@@ -54,9 +67,12 @@ final class Rolled extends GameEvent {
   };
 }
 
+/// The roll allows no move, so the turn passes on.
 final class NoMoves extends GameEvent {
+  /// Who rolled.
   final int seat;
 
+  /// [seat] can't move.
   const NoMoves({required this.seat});
 
   @override
@@ -65,24 +81,37 @@ final class NoMoves extends GameEvent {
 
 /// Third six in a row, with the forfeit rule on.
 final class Forfeited extends GameEvent {
+  /// Who rolled.
   final int seat;
 
+  /// [seat] loses the turn.
   const Forfeited({required this.seat});
 
   @override
   Map<String, Object?> toJson() => {'type': 'forfeited', 'seat': seat};
 }
 
+/// A piece moved.
 final class Moved extends GameEvent {
+  /// Whose piece.
   final int seat;
+
+  /// Which piece, 0 to 3.
   final int piece;
+
+  /// Its progress before ([Progress.base] when leaving base).
   final int from;
+
+  /// Its progress after.
   final int to;
 
   /// Grid cells visited one step at a time, for hop animations.
   final List<int> hops;
+
+  /// It moved backward, to capture.
   final bool backward;
 
+  /// [seat]'s [piece] moved from [from] to [to] through [hops].
   const Moved({
     required this.seat,
     required this.piece,
@@ -104,13 +133,18 @@ final class Moved extends GameEvent {
   };
 }
 
+/// A piece was sent back to base. Follows the [Moved] that caused it.
 final class Captured extends GameEvent {
+  /// Who captured it.
   final int by;
+
+  /// The piece sent back.
   final PieceRef victim;
 
   /// The victim's progress before going back to base.
   final int from;
 
+  /// [by] sent [victim], which was at [from], back to base.
   const Captured({required this.by, required this.victim, required this.from});
 
   @override
@@ -123,52 +157,69 @@ final class Captured extends GameEvent {
   };
 }
 
+/// A piece reached home.
 final class ReachedHome extends GameEvent {
+  /// Whose piece.
   final int seat;
+
+  /// Which piece, 0 to 3.
   final int piece;
 
+  /// [seat]'s [piece] is home.
   const ReachedHome({required this.seat, required this.piece});
 
   @override
   Map<String, Object?> toJson() => {'type': 'reachedHome', 'seat': seat, 'piece': piece};
 }
 
+/// A player brought their last piece home.
 final class PlayerFinished extends GameEvent {
+  /// Who finished.
   final int seat;
 
   /// 1 for first.
   final int place;
 
+  /// [seat] finished in [place].
   const PlayerFinished({required this.seat, required this.place});
 
   @override
   Map<String, Object?> toJson() => {'type': 'playerFinished', 'seat': seat, 'place': place};
 }
 
+/// A player chose not to move.
 final class Passed extends GameEvent {
+  /// Who passed.
   final int seat;
 
+  /// [seat] passed.
   const Passed({required this.seat});
 
   @override
   Map<String, Object?> toJson() => {'type': 'passed', 'seat': seat};
 }
 
+/// It's now [seat]'s turn to roll.
 final class TurnChanged extends GameEvent {
+  /// Whose turn it is.
   final int seat;
 
   /// The same player goes again (a six, or a house rule).
   final bool extraTurn;
 
+  /// The turn goes to [seat].
   const TurnChanged({required this.seat, this.extraTurn = false});
 
   @override
   Map<String, Object?> toJson() => {'type': 'turnChanged', 'seat': seat, 'extraTurn': extraTurn};
 }
 
+/// The game is over. Always the last event.
 final class GameEnded extends GameEvent {
+  /// Every seat, winner first.
   final List<int> finishOrder;
 
+  /// The game ended in [finishOrder].
   const GameEnded({required this.finishOrder});
 
   @override

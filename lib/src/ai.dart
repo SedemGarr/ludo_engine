@@ -11,16 +11,26 @@ import 'state.dart';
 final class AiWeights {
   /// Per step of progress gained (negative for a backward move).
   final int progress;
+
+  /// Bringing a piece out of base.
   final int leaveBase;
 
   /// Extra for leaving base when no other piece is in play.
   final int leaveBaseWhenEmpty;
+
+  /// Bringing a piece home.
   final int home;
 
   /// Entering the home stretch, where nobody can capture you.
   final int enterStretch;
+
+  /// A capture, to a [Personality.pacifist] (negative: it would rather not).
   final int capturePacifist;
+
+  /// A capture, to a [Personality.averageJoe].
   final int captureAverage;
+
+  /// A capture, to a [Personality.vicious].
   final int captureVicious;
 
   /// Capturing the opponent who's furthest ahead.
@@ -34,6 +44,8 @@ final class AiWeights {
 
   /// Per opponent piece threatening the cell you leave.
   final int escape;
+
+  /// Landing on a safe square (with [RuleSet.safeSquares]).
   final int safeSquare;
 
   /// Added to every option in casual mode so weak moves still get picked
@@ -42,6 +54,8 @@ final class AiWeights {
 
   // Tuned with tool/tune.dart: ~84% against a random mover, ~70% against
   // the first version of these weights (leaveBase 10, danger 8, escape 6).
+  /// Weights for scoring moves. The defaults are tuned; change one to
+  /// experiment.
   const AiWeights({
     this.progress = 2,
     this.leaveBase = 20,
@@ -59,6 +73,7 @@ final class AiWeights {
     this.casualFloor = 4,
   });
 
+  /// These weights as JSON, keyed by field name.
   Map<String, int> toJson() => {
     'progress': progress,
     'leaveBase': leaveBase,
@@ -76,6 +91,8 @@ final class AiWeights {
     'casualFloor': casualFloor,
   };
 
+  /// Reads weights written by [toJson]. Missing keys keep their defaults and
+  /// unknown ones are ignored, so a partial set from Remote Config is fine.
   factory AiWeights.fromJson(Map<String, Object?> json) {
     const d = AiWeights();
     int read(String key, int fallback) => (json[key] as num?)?.toInt() ?? fallback;
@@ -97,6 +114,7 @@ final class AiWeights {
     );
   }
 
+  /// What a capture is worth to a player of personality [p].
   int captureFor(Personality p) => switch (p) {
     Personality.pacifist => capturePacifist,
     Personality.averageJoe => captureAverage,
@@ -104,16 +122,22 @@ final class AiWeights {
   };
 }
 
+/// A legal move with the computer's score for it. Higher is better.
 final class ScoredMove {
+  /// The move.
   final LegalMove move;
+
+  /// What it's worth to the current player, by [AiWeights].
   final int score;
 
+  /// [move], worth [score].
   const ScoredMove(this.move, this.score);
 
   @override
   String toString() => 'ScoredMove($move, $score)';
 }
 
+/// The computer players: what they choose, and why.
 abstract final class AiPlayer {
   /// The computer's action for the current seat.
   static GameAction decide(GameState state, LudoRng rng, {AiWeights weights = const AiWeights()}) {
@@ -208,6 +232,10 @@ abstract final class AiPlayer {
     return leader;
   }
 
+  /// What [m] is worth to the current player of [state], who plays as
+  /// [personality]. [target] is the opponent they most want to knock back
+  /// (usually whoever is winning), or null. Used by [rank]; public so moves
+  /// can be explained or tested.
   static int score(
     GameState state,
     LegalMove m,

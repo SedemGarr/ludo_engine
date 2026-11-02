@@ -6,13 +6,21 @@ import 'rng.dart';
 import 'rules.dart';
 import 'state.dart';
 
+/// What [Engine.apply] returns: the next state and what led to it.
 final class StepResult {
+  /// The state after the action.
   final GameState state;
+
+  /// What happened, in order. Play these back to animate the turn.
   final List<GameEvent> events;
 
+  /// A result of [state] reached through [events].
   const StepResult(this.state, this.events);
 }
 
+/// The rules. Every method is a pure function of its arguments: states are
+/// never changed in place, and the same state, action and dice always give
+/// the same result.
 abstract final class Engine {
   /// A fresh game. Seats are put in turn order (by colour).
   static GameState newGame({required RuleSet rules, required List<Seat> seats, int firstTurn = 0}) {
@@ -49,6 +57,12 @@ abstract final class Engine {
   static List<LegalMove> currentMoves(GameState state) =>
       state.phase == Phase.move && state.die != null ? legalMoves(state, state.die!) : const [];
 
+  /// Plays [action] on [state] and returns the next state with the events
+  /// that describe it. [rng] supplies the die for a roll.
+  ///
+  /// Throws [IllegalActionException] if the game is over, the action is out
+  /// of turn or phase, or the move isn't legal. The state's [GameState.seq]
+  /// goes up by one with every action.
   static StepResult apply(GameState state, GameAction action, LudoRng rng) {
     if (state.isOver) throw const IllegalActionException('The game is over');
     if (action.seat != state.turn) {

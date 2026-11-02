@@ -9,12 +9,16 @@ abstract interface class LudoRng {
 final class SeededRng implements LudoRng {
   int _state;
 
+  /// A generator that always produces the same numbers from the same [seed].
   SeededRng(int seed) : _state = seed & 0xFFFFFFFF;
 
+  /// The generator's current state, for saving it. A [SeededRng] made from
+  /// this value carries on where this one is.
   int get state => _state;
 
   static int _imul(int a, int b) => (a * b) & 0xFFFFFFFF;
 
+  /// The next number in the sequence, from 0 to 2³² − 1.
   int nextUint32() {
     _state = (_state + 0x6D2B79F5) & 0xFFFFFFFF;
     var t = _state;
