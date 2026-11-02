@@ -1,0 +1,11 @@
+name: ludo_engine
+description: Pure-Dart rules engine and AI for Six Me Ludo. No Flutter or Firebase imports.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.10.1
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.26.0

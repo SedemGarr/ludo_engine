@@ -1,0 +1,236 @@
+import 'actions.dart';
+import 'events.dart';
+import 'geometry.dart';
+import 'moves.dart';
+import 'rng.dart';
+import 'rules.dart';
+import 'state.dart';
+
+final class StepResult {
+  final GameState state;
+  final List<GameEvent> events;
+
+  const StepResult(this.state, this.events);
+}
+
+abstract final class Engine {
+  /// A fresh game. Seats are put in turn order (by colour).
+  static GameState newGame({required RuleSet rules, required List<Seat> seats, int firstTurn = 0}) {
+    if (seats.length < 2 || seats.length > BoardGeometry.colours) {
+      throw ArgumentError.value(seats.length, 'seats', 'needs 2 to 4 players');
+    }
+    final colours = seats.map((s) => s.colour).toSet();
+    if (colours.length != seats.length || colours.any((c) => c < 0 || c >= BoardGeometry.colours)) {
+      throw ArgumentError.value(seats, 'seats', 'colours must be distinct, 0–3');
+    }
+    final ordered = [...seats]..sort((a, b) => a.colour.compareTo(b.colour));
+    return GameState(
+      rules: rules,
+      seats: List.unmodifiable(ordered),
+      turn: firstTurn % ordered.length,
+    );
+  }
+
+  /// A seat whose player left is played by the computer from now on.
+  static GameState aiTakeover(
+    GameState state,
+    int seat, {
+    Personality personality = Personality.averageJoe,
+  }) => state.replaceSeat(
+    seat,
+    state.seats[seat].copyWith(
+      isAi: true,
+      personality: personality,
+      reputation: personality.baseline,
+    ),
+  );
+
+  /// Moves the current player could make with the die they're holding.
+  static List<LegalMove> currentMoves(GameState state) =>
+      state.phase == Phase.move && state.die != null ? legalMoves(state, state.die!) : const [];
+
+  static StepResult apply(GameState state, GameAction action, LudoRng rng) {
+    if (state.isOver) throw const IllegalActionException('The game is over');
+    if (action.seat != state.turn) {
+      throw IllegalActionException('Seat ${action.seat} acted on seat ${state.turn}\'s turn');
+    }
+    final events = <GameEvent>[];
+    final next = switch (action) {
+      RollAction() => _roll(state, rng, events),
+      MoveAction() => _move(state, action, events),
+      PassAction() => _pass(state, events),
+    };
+    return StepResult(next.copyWith(seq: state.seq + 1), events);
+  }
+
+  static GameState _roll(GameState state, LudoRng rng, List<GameEvent> events) {
+    if (state.phase != Phase.roll) {
+      throw const IllegalActionException('Move or pass before rolling again');
+    }
+    final rules = state.rules;
+    final seat = state.current;
+    final assisted =
+        (rules.startAssist && seat.stats.rolls == 0) ||
+        (rules.catchUpAssist && !seat.hasPiecesInPlay && seat.pieces.contains(Progress.base));
+    final value = assisted ? 6 : rng.nextInt(6) + 1;
+    final sixes = value == 6 ? state.consecutiveSixes + 1 : 0;
+
+    var next = state
+        .replaceSeat(
+          state.turn,
+          seat.copyWith(
+            stats: seat.stats.copyWith(
+              rolls: seat.stats.rolls + 1,
+              sixes: seat.stats.sixes + (value == 6 ? 1 : 0),
+            ),
+          ),
+        )
+        .copyWith(consecutiveSixes: sixes);
+    events.add(Rolled(seat: state.turn, value: value, assisted: assisted));
+
+    if (rules.threeSixesForfeit && sixes >= 3) {
+      events.add(Forfeited(seat: state.turn));
+      return _endTurn(next, events, extra: false);
+    }
+    if (legalMoves(next, value).isEmpty) {
+      events.add(NoMoves(seat: state.turn));
+      return _endTurn(next, events, extra: value == 6);
+    }
+    next = next.copyWith(phase: Phase.move, die: () => value);
+    return next;
+  }
+
+  static GameState _move(GameState state, MoveAction action, List<GameEvent> events) {
+    if (state.phase != Phase.move) {
+      throw const IllegalActionException('Roll before moving');
+    }
+    final die = state.die!;
+    final options = legalMoves(state, die);
+    final chosen = options.where((m) => m.piece == action.piece && m.to == action.to).firstOrNull;
+    if (chosen == null) {
+      throw IllegalActionException('Piece ${action.piece} cannot move to ${action.to} with a $die');
+    }
+
+    final seatIndex = state.turn;
+    final seat = state.current;
+    final missedKick = !chosen.isCapture && options.any((m) => m.isCapture);
+    final kicks = chosen.captures.length;
+    final pieces = [...seat.pieces]..[chosen.piece] = chosen.to;
+    final reachedHome = chosen.reachesHome;
+
+    var next = state.replaceSeat(
+      seatIndex,
+      seat.copyWith(
+        pieces: List.unmodifiable(pieces),
+        reputation: seat.reputation - kicks + (missedKick ? 1 : 0),
+        stats: seat.stats.copyWith(
+          kicks: seat.stats.kicks + kicks,
+          missedKicks: seat.stats.missedKicks + (missedKick ? 1 : 0),
+          piecesHome: seat.stats.piecesHome + (reachedHome ? 1 : 0),
+        ),
+      ),
+    );
+    events.add(
+      Moved(
+        seat: seatIndex,
+        piece: chosen.piece,
+        from: chosen.from,
+        to: chosen.to,
+        hops: BoardGeometry.hops(seat.colour, chosen.from, chosen.to, backward: chosen.isBackward),
+        backward: chosen.isBackward,
+      ),
+    );
+
+    for (final victim in chosen.captures) {
+      final victimSeat = next.seats[victim.seat];
+      final from = victimSeat.pieces[victim.piece];
+      final victimPieces = [...victimSeat.pieces]..[victim.piece] = Progress.base;
+      next = next.replaceSeat(
+        victim.seat,
+        victimSeat.copyWith(
+          pieces: List.unmodifiable(victimPieces),
+          // A kicked computer player gets a little meaner.
+          reputation: victimSeat.reputation - (next.rules.adaptiveAi && victimSeat.isAi ? 1 : 0),
+          stats: victimSeat.stats.copyWith(kicked: victimSeat.stats.kicked + 1),
+        ),
+      );
+      events.add(Captured(by: seatIndex, victim: victim, from: from));
+    }
+
+    if (reachedHome) {
+      events.add(ReachedHome(seat: seatIndex, piece: chosen.piece));
+    }
+    if (next.seats[seatIndex].hasFinished && !next.finishOrder.contains(seatIndex)) {
+      next = next.copyWith(finishOrder: List.unmodifiable([...next.finishOrder, seatIndex]));
+      events.add(PlayerFinished(seat: seatIndex, place: next.finishOrder.length));
+    }
+
+    final ended = _endIfOver(next, events);
+    if (ended != null) return ended;
+
+    final rules = next.rules;
+    final extra =
+        die == 6 ||
+        (rules.extraTurnOnCapture && chosen.isCapture) ||
+        (rules.extraTurnOnHome && reachedHome);
+    return _endTurn(next, events, extra: extra);
+  }
+
+  static GameState _pass(GameState state, List<GameEvent> events) {
+    if (state.phase != Phase.move) {
+      throw const IllegalActionException('Nothing to pass: roll first');
+    }
+    final die = state.die!;
+    var next = state;
+    if (legalMoves(state, die).any((m) => m.isCapture)) {
+      final seat = state.current;
+      next = state.replaceSeat(
+        state.turn,
+        seat.copyWith(
+          reputation: seat.reputation + 1,
+          stats: seat.stats.copyWith(missedKicks: seat.stats.missedKicks + 1),
+        ),
+      );
+    }
+    events.add(Passed(seat: state.turn));
+    return _endTurn(next, events, extra: die == 6);
+  }
+
+  static GameState _endTurn(GameState state, List<GameEvent> events, {required bool extra}) {
+    final cleared = state.copyWith(phase: Phase.roll, die: () => null);
+    if (extra && !state.finishOrder.contains(state.turn)) {
+      events.add(TurnChanged(seat: state.turn, extraTurn: true));
+      return cleared;
+    }
+    final count = state.seats.length;
+    var next = state.turn;
+    for (var i = 1; i <= count; i++) {
+      final candidate = (state.turn + i) % count;
+      if (!state.finishOrder.contains(candidate)) {
+        next = candidate;
+        break;
+      }
+    }
+    events.add(TurnChanged(seat: next));
+    return cleared.copyWith(turn: next, consecutiveSixes: 0);
+  }
+
+  /// Ends the game when one player is left, or (with the house rule) when no
+  /// humans are left playing. The rest are ranked by how far they got.
+  static GameState? _endIfOver(GameState state, List<GameEvent> events) {
+    final active = state.activeSeats.toList();
+    final hadHumans = state.seats.any((s) => !s.isAi);
+    final humansLeft = active.any((i) => !state.seats[i].isAi);
+    final over = active.length <= 1 || (state.rules.endWhenHumansDone && hadHumans && !humansLeft);
+    if (!over) return null;
+
+    final remaining = [...active]
+      ..sort((a, b) {
+        final byProgress = state.seats[b].totalProgress.compareTo(state.seats[a].totalProgress);
+        return byProgress != 0 ? byProgress : a.compareTo(b);
+      });
+    final finishOrder = List<int>.unmodifiable([...state.finishOrder, ...remaining]);
+    events.add(GameEnded(finishOrder: finishOrder));
+    return state.copyWith(phase: Phase.ended, die: () => null, finishOrder: finishOrder);
+  }
+}
