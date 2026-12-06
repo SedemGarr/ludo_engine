@@ -33,7 +33,8 @@ void checkInvariants(GameState s) {
     expect(seat.pieces, hasLength(4));
     for (final p in seat.pieces) {
       expect(
-        p == Progress.base || (p >= Progress.behindStart && p <= Progress.home),
+        p == Progress.base ||
+            (Progress.isRaid(p) || (p >= Progress.furthestBehind && p <= Progress.home)),
         isTrue,
         reason: 'progress $p in range',
       );
@@ -65,6 +66,17 @@ void main() {
       exactRollHome: false,
     ),
     'classic, no backward': RuleSet(backwardCaptures: false, startAssist: false),
+    'ghana': RuleSet(sideKicks: true, homeKicks: true, labourers: true),
+    'ghana, everything on': RuleSet(
+      sideKicks: true,
+      homeKicks: true,
+      labourers: true,
+      safeSquares: true,
+      stacking: true,
+      catchUpAssist: true,
+      extraTurnOnCapture: true,
+      exactRollHome: false,
+    ),
   };
 
   for (final MapEntry(key: name, value: rules) in ruleSets.entries) {

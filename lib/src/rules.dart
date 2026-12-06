@@ -37,6 +37,20 @@ final class RuleSet {
   /// computer players play it out.
   final bool endWhenHumansDone;
 
+  /// Ghanaian rule: landing on a cell kicks an opponent standing straight
+  /// across the arm, in the lane running the other way, unless a piece
+  /// stands on the cell between them.
+  final bool sideKicks;
+
+  /// Ghanaian rule: a piece isn't safe in its home stretch. A roll that
+  /// would carry you past the stretch's entrance and land exactly on it lets
+  /// you turn in and kick it. You then walk back out the way you came.
+  final bool homeKicks;
+
+  /// Ghanaian rule: kick an opponent's last piece in play and they work for
+  /// you. Until they roll a six, every roll they make is yours to move with.
+  final bool labourers;
+
   /// House rules. The defaults are the commonest way to play.
   const RuleSet({
     this.safeSquares = false,
@@ -51,6 +65,9 @@ final class RuleSet {
     this.adaptiveAi = true,
     this.hardcoreAi = false,
     this.endWhenHumansDone = true,
+    this.sideKicks = false,
+    this.homeKicks = false,
+    this.labourers = false,
   });
 
   /// These rules with the given ones changed.
@@ -67,6 +84,9 @@ final class RuleSet {
     bool? adaptiveAi,
     bool? hardcoreAi,
     bool? endWhenHumansDone,
+    bool? sideKicks,
+    bool? homeKicks,
+    bool? labourers,
   }) => RuleSet(
     safeSquares: safeSquares ?? this.safeSquares,
     threeSixesForfeit: threeSixesForfeit ?? this.threeSixesForfeit,
@@ -80,6 +100,9 @@ final class RuleSet {
     adaptiveAi: adaptiveAi ?? this.adaptiveAi,
     hardcoreAi: hardcoreAi ?? this.hardcoreAi,
     endWhenHumansDone: endWhenHumansDone ?? this.endWhenHumansDone,
+    sideKicks: sideKicks ?? this.sideKicks,
+    homeKicks: homeKicks ?? this.homeKicks,
+    labourers: labourers ?? this.labourers,
   );
 
   /// These rules as JSON, keyed by field name.
@@ -96,6 +119,9 @@ final class RuleSet {
     'adaptiveAi': adaptiveAi,
     'hardcoreAi': hardcoreAi,
     'endWhenHumansDone': endWhenHumansDone,
+    'sideKicks': sideKicks,
+    'homeKicks': homeKicks,
+    'labourers': labourers,
   };
 
   /// Missing keys fall back to the defaults, so older saves still load.
@@ -115,6 +141,9 @@ final class RuleSet {
       adaptiveAi: read('adaptiveAi', d.adaptiveAi),
       hardcoreAi: read('hardcoreAi', d.hardcoreAi),
       endWhenHumansDone: read('endWhenHumansDone', d.endWhenHumansDone),
+      sideKicks: read('sideKicks', d.sideKicks),
+      homeKicks: read('homeKicks', d.homeKicks),
+      labourers: read('labourers', d.labourers),
     );
   }
 

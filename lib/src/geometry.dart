@@ -6,17 +6,25 @@
 ///
 /// A piece's position is its *progress* along its own path:
 /// - [Progress.base]: waiting in base
-/// - [Progress.behindStart]: the ring cell just behind its start, which its
-///   path never visits going forwards (only reachable by a backward capture)
+/// - [Progress.behindStart] down to [Progress.furthestBehind]: ring cells
+///   behind its start, reached only by backward captures. A piece there has
+///   not yet been round: it walks forward through its start and all the way
+///   round before it may enter its home stretch
 /// - 0–50: on the ring, 0 being its start cell
 /// - 51–55: its home stretch
 /// - [Progress.home]: finished
+/// - [Progress.raid] values: in another colour's home stretch, after a home
+///   kick ([RuleSet.homeKicks])
 abstract final class Progress {
   /// Waiting in base, until a six brings it out.
   static const int base = -100;
 
   /// The ring cell just behind the start, reachable only backwards.
   static const int behindStart = -1;
+
+  /// The furthest a piece can be behind its start: one cell short of a
+  /// whole lap behind it. Backward captures can chain this far.
+  static const int furthestBehind = -(BoardGeometry.ringLength - 1);
 
   /// The last ring cell before the home stretch.
   static const int lastRing = 50;
@@ -27,11 +35,30 @@ abstract final class Progress {
   /// Home: the piece has finished.
   static const int home = 56;
 
+  static const int _raidBase = 1000;
+
+  /// In another colour's home stretch, [depth] cells in (1 to 5), having
+  /// turned in from progress [entry] on the ring, where it will come back out.
+  static int raid(int entry, int depth) => _raidBase + (entry - furthestBehind) * 10 + depth;
+
+  /// Whether progress [p] is in another colour's home stretch.
+  static bool isRaid(int p) => p >= _raidBase;
+
+  /// For a [raid] value: the ring progress it turned in from.
+  static int raidEntry(int p) => (p - _raidBase) ~/ 10 + furthestBehind;
+
+  /// For a [raid] value: how many cells into the stretch it is.
+  static int raidDepth(int p) => (p - _raidBase) % 10;
+
+  /// How far along its path a piece effectively is: a raider counts as being
+  /// back at its entrance less the steps it must walk out.
+  static int effective(int p) => isRaid(p) ? raidEntry(p) - raidDepth(p) : p;
+
   /// Whether progress [p] is on the shared ring, where pieces can meet.
-  static bool isOnRing(int p) => p >= behindStart && p <= lastRing;
+  static bool isOnRing(int p) => p >= furthestBehind && p <= lastRing;
 
   /// Whether progress [p] is out of base and not yet home.
-  static bool isInPlay(int p) => p >= behindStart && p < home;
+  static bool isInPlay(int p) => isRaid(p) || (p >= furthestBehind && p < home);
 }
 
 /// The board's layout: the shared ring, each colour's home stretch, base
@@ -91,11 +118,42 @@ abstract final class BoardGeometry {
 
   /// Ring index for a progress value, or null when the piece is off the ring.
   static int? ringIndex(int colour, int progress) {
-    if (progress == Progress.behindStart) {
-      return (startRing(colour) + ringLength - 1) % ringLength;
+    if (!Progress.isOnRing(progress)) return null;
+    return (startRing(colour) + progress + ringLength) % ringLength;
+  }
+
+  /// The ring index where [colour]'s home stretch turns off the ring.
+  static int stretchEntry(int colour) => (startRing(colour) + Progress.lastRing) % ringLength;
+
+  /// The progress, on [colour]'s path, of the cell where [lane]'s home
+  /// stretch turns off, at or after [from]. Null if [colour]'s piece at
+  /// [from] won't pass it before its own stretch.
+  static int? entryAhead(int colour, int lane, int from) {
+    if (lane == colour) return null;
+    final ahead = (stretchEntry(lane) - startRing(colour) + ringLength) % ringLength;
+    for (final entry in [ahead - ringLength, ahead]) {
+      if (entry >= from && entry <= Progress.lastRing) return entry;
     }
-    if (progress >= 0 && progress <= Progress.lastRing) {
-      return (startRing(colour) + progress) % ringLength;
+    return null;
+  }
+
+  /// Whose home stretch a [colour] piece at raid progress [p] is in.
+  static int raidLane(int colour, int p) {
+    final ring = ringIndex(colour, Progress.raidEntry(p))!;
+    return ((ring - Progress.lastRing + ringLength) % ringLength) ~/ ringOffsetPerColour;
+  }
+
+  /// For [RuleSet.sideKicks]: the cell straight across the arm from [cell],
+  /// and the cell between them, or null when [cell] isn't in an outer lane.
+  static (int across, int between)? across(int cell) {
+    final row = cell ~/ gridSize, col = cell % gridSize;
+    final inArmRows = row <= 5 || row >= 9;
+    final inArmCols = col <= 5 || col >= 9;
+    if ((col == 6 || col == 8) && inArmRows) {
+      return (row * gridSize + 14 - col, row * gridSize + 7);
+    }
+    if ((row == 6 || row == 8) && inArmCols) {
+      return ((14 - row) * gridSize + col, 7 * gridSize + col);
     }
     return null;
   }
@@ -104,18 +162,20 @@ abstract final class BoardGeometry {
   static int cellOf(int colour, int progress, {int piece = 0}) {
     if (progress == Progress.base) return baseSlots[colour][piece];
     if (progress == Progress.home) return homes[colour];
+    if (Progress.isRaid(progress)) {
+      return stretches[raidLane(colour, progress)][Progress.raidDepth(progress) - 1];
+    }
     if (progress >= Progress.firstStretch) {
       return stretches[colour][progress - Progress.firstStretch];
     }
     return ring[ringIndex(colour, progress)!];
   }
 
-  /// The progress a backward move lands on, given the virtual target
-  /// `from - steps`. Crossing behind the start wraps to the end of the lap.
-  static int resolveBackward(int virtualProgress) {
-    if (virtualProgress >= Progress.behindStart) return virtualProgress;
-    return ringLength + virtualProgress;
-  }
+  /// The progress a backward move lands on, given `from - steps`: the same
+  /// number. Before 0.2.0, crossing behind the start wrapped to the end of
+  /// the lap, which let a backward capture skip almost a whole lap.
+  @Deprecated('Backward moves no longer wrap; use from - steps')
+  static int resolveBackward(int virtualProgress) => virtualProgress;
 
   /// Safe squares (when the rule is on): every start cell and the cell
   /// eight steps after it.
@@ -128,16 +188,39 @@ abstract final class BoardGeometry {
   static List<int> hops(int colour, int from, int to, {bool backward = false}) {
     if (from == Progress.base) return [cellOf(colour, 0)];
     final cells = <int>[];
+    if (Progress.isRaid(from)) {
+      // Walking back out of someone's home stretch, then on along the ring.
+      final lane = stretches[raidLane(colour, from)];
+      final stop = Progress.isRaid(to) ? Progress.raidDepth(to) : 0;
+      for (var d = Progress.raidDepth(from) - 1; d >= stop; d--) {
+        cells.add(d == 0 ? cellOf(colour, Progress.raidEntry(from)) : lane[d - 1]);
+      }
+      if (!Progress.isRaid(to)) {
+        for (var p = Progress.raidEntry(from) + 1; p <= to; p++) {
+          cells.add(cellOf(colour, p));
+        }
+      }
+      return cells;
+    }
+    if (Progress.isRaid(to)) {
+      // Along the ring to the entrance, then into their stretch.
+      for (var p = from + 1; p <= Progress.raidEntry(to); p++) {
+        cells.add(cellOf(colour, p));
+      }
+      final lane = stretches[raidLane(colour, to)];
+      for (var d = 1; d <= Progress.raidDepth(to); d++) {
+        cells.add(lane[d - 1]);
+      }
+      return cells;
+    }
     if (!backward) {
       for (var p = from + 1; p <= to; p++) {
         cells.add(cellOf(colour, p));
       }
       return cells;
     }
-    // Backward. `to` may have wrapped past the start to the end of the lap.
-    final steps = to <= from ? from - to : from - (to - ringLength);
-    for (var i = 1; i <= steps; i++) {
-      cells.add(cellOf(colour, resolveBackward(from - i)));
+    for (var p = from - 1; p >= to; p--) {
+      cells.add(cellOf(colour, p));
     }
     return cells;
   }

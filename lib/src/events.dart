@@ -30,7 +30,15 @@ sealed class GameEvent {
         hops: List<int>.unmodifiable(json['hops'] as List<Object?>? ?? const []),
         backward: json['backward'] as bool? ?? false,
       ),
-      'captured' => Captured(by: i('by'), victim: PieceRef(i('seat'), i('piece')), from: i('from')),
+      'captured' => Captured(
+        by: i('by'),
+        victim: PieceRef(i('seat'), i('piece')),
+        from: i('from'),
+        side: json['side'] as bool? ?? false,
+      ),
+      'labourStarted' => LabourStarted(labourer: i('labourer'), boss: i('boss')),
+      'labourRoll' => LabourRoll(labourer: i('labourer'), boss: i('boss'), value: i('value')),
+      'labourEnded' => LabourEnded(labourer: i('labourer'), boss: i('boss')),
       'reachedHome' => ReachedHome(seat: i('seat'), piece: i('piece')),
       'playerFinished' => PlayerFinished(seat: i('seat'), place: i('place')),
       'passed' => Passed(seat: i('seat')),
@@ -144,8 +152,11 @@ final class Captured extends GameEvent {
   /// The victim's progress before going back to base.
   final int from;
 
+  /// Kicked from across the arm ([RuleSet.sideKicks]).
+  final bool side;
+
   /// [by] sent [victim], which was at [from], back to base.
-  const Captured({required this.by, required this.victim, required this.from});
+  const Captured({required this.by, required this.victim, required this.from, this.side = false});
 
   @override
   Map<String, Object?> toJson() => {
@@ -154,7 +165,63 @@ final class Captured extends GameEvent {
     'seat': victim.seat,
     'piece': victim.piece,
     'from': from,
+    'side': side,
   };
+}
+
+/// [RuleSet.labourers]: [labourer] lost their last piece in play to [boss]
+/// and works for them until they roll a six.
+final class LabourStarted extends GameEvent {
+  /// Who works.
+  final int labourer;
+
+  /// Who they work for.
+  final int boss;
+
+  /// [labourer] now works for [boss].
+  const LabourStarted({required this.labourer, required this.boss});
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'labourStarted', 'labourer': labourer, 'boss': boss};
+}
+
+/// A labourer's roll goes to their boss, who moves with it next. Follows the
+/// [Rolled].
+final class LabourRoll extends GameEvent {
+  /// Who rolled.
+  final int labourer;
+
+  /// Who gets the roll.
+  final int boss;
+
+  /// The number rolled.
+  final int value;
+
+  /// [labourer] rolled [value] for [boss].
+  const LabourRoll({required this.labourer, required this.boss, required this.value});
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'labourRoll',
+    'labourer': labourer,
+    'boss': boss,
+    'value': value,
+  };
+}
+
+/// A labourer is free: they rolled a six, or their boss finished.
+final class LabourEnded extends GameEvent {
+  /// Who's free.
+  final int labourer;
+
+  /// Who they worked for.
+  final int boss;
+
+  /// [labourer] no longer works for [boss].
+  const LabourEnded({required this.labourer, required this.boss});
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'labourEnded', 'labourer': labourer, 'boss': boss};
 }
 
 /// A piece reached home.

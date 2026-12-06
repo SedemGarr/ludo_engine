@@ -65,8 +65,10 @@ abstract final class Engine {
   /// goes up by one with every action.
   static StepResult apply(GameState state, GameAction action, LudoRng rng) {
     if (state.isOver) throw const IllegalActionException('The game is over');
-    if (action.seat != state.turn) {
-      throw IllegalActionException('Seat ${action.seat} acted on seat ${state.turn}\'s turn');
+    // Rolls come from the seat whose turn it is; moves from whoever uses
+    // the die, which with a labourer's roll is their boss.
+    if (action.seat != state.actor) {
+      throw IllegalActionException('Seat ${action.seat} acted when seat ${state.actor} should');
     }
     final events = <GameEvent>[];
     final next = switch (action) {
@@ -83,9 +85,14 @@ abstract final class Engine {
     }
     final rules = state.rules;
     final seat = state.current;
+    final boss = rules.labourers ? state.labour[state.turn] : null;
+    // A labourer has to earn their own six: no catch-up help.
     final assisted =
         (rules.startAssist && seat.stats.rolls == 0) ||
-        (rules.catchUpAssist && !seat.hasPiecesInPlay && seat.pieces.contains(Progress.base));
+        (rules.catchUpAssist &&
+            boss == null &&
+            !seat.hasPiecesInPlay &&
+            seat.pieces.contains(Progress.base));
     final value = assisted ? 6 : rng.nextInt(6) + 1;
     final sixes = value == 6 ? state.consecutiveSixes + 1 : 0;
 
@@ -106,6 +113,21 @@ abstract final class Engine {
       events.add(Forfeited(seat: state.turn));
       return _endTurn(next, events, extra: false);
     }
+    if (boss != null) {
+      if (value == 6) {
+        // Free, and the six is theirs to use.
+        next = next.copyWith(labour: Map.unmodifiable({...next.labour}..remove(state.turn)));
+        events.add(LabourEnded(labourer: state.turn, boss: boss));
+      } else {
+        events.add(LabourRoll(labourer: state.turn, boss: boss, value: value));
+        final working = next.copyWith(mover: () => boss);
+        if (legalMoves(working, value).isEmpty) {
+          events.add(NoMoves(seat: boss));
+          return _endTurn(next, events, extra: false);
+        }
+        return working.copyWith(phase: Phase.move, die: () => value);
+      }
+    }
     if (legalMoves(next, value).isEmpty) {
       events.add(NoMoves(seat: state.turn));
       return _endTurn(next, events, extra: value == 6);
@@ -125,8 +147,9 @@ abstract final class Engine {
       throw IllegalActionException('Piece ${action.piece} cannot move to ${action.to} with a $die');
     }
 
-    final seatIndex = state.turn;
+    final seatIndex = state.actor;
     final seat = state.current;
+    final labouring = state.mover != null;
     final missedKick = !chosen.isCapture && options.any((m) => m.isCapture);
     final kicks = chosen.captures.length;
     final pieces = [...seat.pieces]..[chosen.piece] = chosen.to;
@@ -168,7 +191,28 @@ abstract final class Engine {
           stats: victimSeat.stats.copyWith(kicked: victimSeat.stats.kicked + 1),
         ),
       );
-      events.add(Captured(by: seatIndex, victim: victim, from: from));
+      events.add(
+        Captured(
+          by: seatIndex,
+          victim: victim,
+          from: from,
+          side: chosen.sideKicks.contains(victim),
+        ),
+      );
+    }
+
+    // Kicked out of play entirely: they work for the kicker now.
+    if (next.rules.labourers && chosen.isCapture) {
+      final labour = {...next.labour};
+      for (final victimSeat in {for (final v in chosen.captures) v.seat}) {
+        final victim = next.seats[victimSeat];
+        if (victim.hasPiecesInPlay || victim.hasFinished || labour.containsKey(victimSeat)) {
+          continue;
+        }
+        labour[victimSeat] = seatIndex;
+        events.add(LabourStarted(labourer: victimSeat, boss: seatIndex));
+      }
+      next = next.copyWith(labour: Map.unmodifiable(labour));
     }
 
     if (reachedHome) {
@@ -183,10 +227,12 @@ abstract final class Engine {
     if (ended != null) return ended;
 
     final rules = next.rules;
+    // A labourer's roll never earns their boss another go.
     final extra =
-        die == 6 ||
-        (rules.extraTurnOnCapture && chosen.isCapture) ||
-        (rules.extraTurnOnHome && reachedHome);
+        !labouring &&
+        (die == 6 ||
+            (rules.extraTurnOnCapture && chosen.isCapture) ||
+            (rules.extraTurnOnHome && reachedHome));
     return _endTurn(next, events, extra: extra);
   }
 
@@ -199,19 +245,32 @@ abstract final class Engine {
     if (legalMoves(state, die).any((m) => m.isCapture)) {
       final seat = state.current;
       next = state.replaceSeat(
-        state.turn,
+        state.actor,
         seat.copyWith(
           reputation: seat.reputation + 1,
           stats: seat.stats.copyWith(missedKicks: seat.stats.missedKicks + 1),
         ),
       );
     }
-    events.add(Passed(seat: state.turn));
-    return _endTurn(next, events, extra: die == 6);
+    events.add(Passed(seat: state.actor));
+    return _endTurn(next, events, extra: die == 6 && state.mover == null);
   }
 
   static GameState _endTurn(GameState state, List<GameEvent> events, {required bool extra}) {
-    final cleared = state.copyWith(phase: Phase.roll, die: () => null);
+    var cleared = state.copyWith(phase: Phase.roll, die: () => null, mover: () => null);
+    // Nobody works for someone who's finished, and the finished don't work.
+    final freed = [
+      for (final e in state.labour.entries)
+        if (state.finishOrder.contains(e.value) || state.finishOrder.contains(e.key)) e,
+    ];
+    if (freed.isNotEmpty) {
+      final labour = {...state.labour};
+      for (final e in freed) {
+        labour.remove(e.key);
+        events.add(LabourEnded(labourer: e.key, boss: e.value));
+      }
+      cleared = cleared.copyWith(labour: Map.unmodifiable(labour));
+    }
     if (extra && !state.finishOrder.contains(state.turn)) {
       events.add(TurnChanged(seat: state.turn, extraTurn: true));
       return cleared;

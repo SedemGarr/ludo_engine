@@ -101,16 +101,52 @@ void main() {
       expect(back.captures, [const PieceRef(1, 0)]);
     });
 
-    test('crossing the start wraps to the end of the lap (old bug #2)', () {
-      // Colour 0 at progress 1, rolls 4: lands 3 behind its start, cell 8,
-      // progress 49. Colour 3 progress 10 is ring 49.
+    test('crossing the start means going round again, not skipping a lap', () {
+      // Colour 0 at progress 1, rolls 4: lands 3 behind its start, cell 8.
+      // Colour 3 progress 10 is ring 49.
       final s = position([
         human(0, pieces: [1, b, b, b]),
         human(3, pieces: [10, b, b, b]),
       ]);
       final back = legalMoves(s, 4).where((m) => m.isBackward).single;
-      expect(back.to, 49);
+      expect(back.to, -3);
       expect(BoardGeometry.cellOf(0, back.to), 8);
+      // From there a six passes back through the start, not into the stretch.
+      final after = position([
+        human(0, pieces: [-3, b, b, b]),
+        human(3),
+      ]);
+      expect(legalMoves(after, 6).where((m) => m.piece == 0).single.to, 3);
+    });
+
+    test('backward kicks chain further behind the start', () {
+      // Colour 0 two behind its start (ring 50); colour 3 progress 8 is ring 47.
+      final s = position([
+        human(0, pieces: [-2, b, b, b]),
+        human(3, pieces: [8, b, b, b]),
+      ]);
+      final back = legalMoves(s, 3).where((m) => m.isBackward).single;
+      expect(back.to, -5);
+      expect(back.captures, [const PieceRef(1, 0)]);
+    });
+
+    test('never backward out of the home stretch', () {
+      // Colour 0 at 53 (in its stretch), rolls 4: 49 is ring 49, where
+      // colour 3's piece stands, but the stretch is a one-way street.
+      final s = position([
+        human(0, pieces: [53, b, b, b]),
+        human(3, pieces: [10, b, b, b]),
+      ]);
+      expect(legalMoves(s, 4).where((m) => m.isBackward), isEmpty);
+    });
+
+    test('an own piece blocks a backward kick by cell, not by number', () {
+      // Colour 0's second piece at 49 is the cell three behind its start.
+      final s = position([
+        human(0, pieces: [1, 49, b, b]),
+        human(3, pieces: [10, b, b, b]),
+      ]);
+      expect(legalMoves(s, 4).where((m) => m.isBackward), isEmpty);
     });
 
     test('one step behind the start is its own position', () {

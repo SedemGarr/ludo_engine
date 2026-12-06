@@ -182,7 +182,10 @@ final class Seat {
   bool get hasPiecesInPlay => pieces.any(Progress.isInPlay);
 
   /// Total steps travelled, 0 at the start, 4 × 57 when finished.
-  int get totalProgress => pieces.fold(0, (sum, p) => sum + (p == Progress.base ? 0 : p + 1));
+  int get totalProgress => pieces.fold(0, (sum, p) {
+    final e = Progress.effective(p);
+    return sum + (e < 0 ? 0 : e + 1);
+  });
 
   /// The personality this seat plays with under [rules]: from [reputation]
   /// with [RuleSet.adaptiveAi], otherwise [personality].
@@ -273,6 +276,14 @@ final class GameState {
   /// Bumped on every action, so the server can reject stale ones.
   final int seq;
 
+  /// With [RuleSet.labourers]: each labourer's seat, mapped to the seat they
+  /// work for. Their rolls go to that seat until they roll a six.
+  final Map<int, int> labour;
+
+  /// During [Phase.move], the seat using a labourer's roll, when it isn't
+  /// [turn]'s own. See [actor].
+  final int? mover;
+
   /// A game state. Start a game with [Engine.newGame] rather than this.
   const GameState({
     required this.rules,
@@ -283,10 +294,16 @@ final class GameState {
     this.consecutiveSixes = 0,
     this.finishOrder = const [],
     this.seq = 0,
+    this.labour = const {},
+    this.mover,
   });
 
-  /// The player to act.
-  Seat get current => seats[turn];
+  /// The seat to act now: [turn], except when it moves with a labourer's
+  /// roll. Moves and passes come from this seat.
+  int get actor => mover ?? turn;
+
+  /// The player to act ([actor]).
+  Seat get current => seats[actor];
 
   /// Whether the game has ended.
   bool get isOver => phase == Phase.ended;
@@ -315,6 +332,8 @@ final class GameState {
     int? consecutiveSixes,
     List<int>? finishOrder,
     int? seq,
+    Map<int, int>? labour,
+    int? Function()? mover,
   }) => GameState(
     rules: rules ?? this.rules,
     seats: seats ?? this.seats,
@@ -324,6 +343,8 @@ final class GameState {
     consecutiveSixes: consecutiveSixes ?? this.consecutiveSixes,
     finishOrder: finishOrder ?? this.finishOrder,
     seq: seq ?? this.seq,
+    labour: labour ?? this.labour,
+    mover: mover != null ? mover() : this.mover,
   );
 
   /// This state with the seat at [index] replaced by [seat].
@@ -340,6 +361,9 @@ final class GameState {
     'consecutiveSixes': consecutiveSixes,
     'finishOrder': finishOrder,
     'seq': seq,
+    // Written only when in use, so states without them read as before.
+    if (labour.isNotEmpty) 'labour': {for (final e in labour.entries) '${e.key}': e.value},
+    if (mover != null) 'mover': mover,
   };
 
   /// Reads a state written by [toJson].
@@ -355,5 +379,10 @@ final class GameState {
     consecutiveSixes: json['consecutiveSixes'] as int? ?? 0,
     finishOrder: List<int>.unmodifiable(json['finishOrder'] as List<Object?>? ?? const []),
     seq: json['seq'] as int? ?? 0,
+    labour: Map<int, int>.unmodifiable({
+      for (final e in (json['labour'] as Map<Object?, Object?>? ?? const {}).entries)
+        int.parse('${e.key}'): e.value as int,
+    }),
+    mover: json['mover'] as int?,
   );
 }

@@ -263,8 +263,7 @@ void main() {
 
     test('colour $colour start back-kick cells match the original board', () {
       final cells = [
-        for (var behind = 0; behind <= 6; behind++)
-          BoardGeometry.cellOf(colour, BoardGeometry.resolveBackward(0 - behind)),
+        for (var behind = 0; behind <= 6; behind++) BoardGeometry.cellOf(colour, -behind),
       ];
       expect(cells, _oldBackKicks[colour]);
     });
@@ -287,9 +286,20 @@ void main() {
     expect(BoardGeometry.hops(0, 54, 56), [82, 97]);
   });
 
-  test('hops backward across the start wrap to the end of the lap', () {
-    // From 2 back 4: 1, 0, behind start, then cell 7 (progress 50).
-    expect(BoardGeometry.hops(0, 2, 50, backward: true), [36, 21, 6, 7]);
+  test('hops backward across the start keep counting down', () {
+    // From 2 back 4: 1, 0, behind start, then cell 7 (two behind).
+    expect(BoardGeometry.hops(0, 2, -2, backward: true), [36, 21, 6, 7]);
+  });
+
+  test('cells behind the start are the cells at the end of the lap', () {
+    for (var c = 0; c < 4; c++) {
+      for (var behind = 1; behind <= 51; behind++) {
+        expect(
+          BoardGeometry.ringIndex(c, -behind),
+          (BoardGeometry.startRing(c) - behind + 52) % 52,
+        );
+      }
+    }
   });
 
   test('safe squares are the starts and 8 steps on', () {

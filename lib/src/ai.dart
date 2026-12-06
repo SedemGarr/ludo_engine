@@ -141,7 +141,7 @@ final class ScoredMove {
 abstract final class AiPlayer {
   /// The computer's action for the current seat.
   static GameAction decide(GameState state, LudoRng rng, {AiWeights weights = const AiWeights()}) {
-    final seat = state.turn;
+    final seat = state.actor;
     if (state.phase == Phase.roll) return RollAction(seat);
     final move = chooseMove(state, rng, weights: weights);
     return move == null ? PassAction(seat) : MoveAction(seat, piece: move.piece, to: move.to);
@@ -203,9 +203,7 @@ abstract final class AiPlayer {
             if (!m.isCapture || m.kind == MoveKind.leaveBase) m,
         ];
       case Personality.averageJoe:
-        // No filter: a backward capture across the start lands near the end
-        // of the lap, often the best move on the board. Dropping them made
-        // this AI no better than random.
+        // No filter: it weighs kicks against progress like any other move.
         return moves;
       case Personality.vicious:
         if (!hardcore) return moves;
@@ -222,7 +220,7 @@ abstract final class AiPlayer {
     int? leader;
     var best = -1;
     for (final i in state.activeSeats) {
-      if (i == state.turn) continue;
+      if (i == state.actor) continue;
       final progress = state.seats[i].totalProgress;
       if (progress > best) {
         best = progress;
@@ -245,8 +243,9 @@ abstract final class AiPlayer {
   ) {
     final seat = state.current;
     final rules = state.rules;
-    final from = m.from == Progress.base ? Progress.behindStart : m.from;
-    var s = (m.to - from) * w.progress;
+    final from = m.from == Progress.base ? Progress.behindStart : Progress.effective(m.from);
+    final to = Progress.effective(m.to);
+    var s = (to - from) * w.progress;
 
     if (m.kind == MoveKind.leaveBase) {
       s += w.leaveBase;
@@ -254,13 +253,13 @@ abstract final class AiPlayer {
     }
     if (m.reachesHome) {
       s += w.home;
-    } else if (m.to >= Progress.firstStretch && m.from <= Progress.lastRing) {
+    } else if (to >= Progress.firstStretch && from <= Progress.lastRing) {
       s += w.enterStretch;
     }
 
     for (final victim in m.captures) {
       s += w.captureFor(personality);
-      final victimProgress = state.seats[victim.seat].pieces[victim.piece] + 1;
+      final victimProgress = Progress.effective(state.seats[victim.seat].pieces[victim.piece]) + 1;
       s += victimProgress * w.victimProgress ~/ 10;
       if (victim.seat == target && personality != Personality.pacifist) {
         s += w.target;
@@ -289,7 +288,7 @@ abstract final class AiPlayer {
     const len = BoardGeometry.ringLength;
     var count = 0;
     for (var s = 0; s < state.seats.length; s++) {
-      if (s == state.turn) continue;
+      if (s == state.actor) continue;
       final enemy = state.seats[s];
       for (final p in enemy.pieces) {
         if (p == Progress.base) {

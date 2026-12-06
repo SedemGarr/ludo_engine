@@ -61,6 +61,9 @@ final class LegalMove {
   /// Opponents' pieces sent back to base by this move. Empty for most moves.
   final List<PieceRef> captures;
 
+  /// Of [captures], those kicked from across the arm ([RuleSet.sideKicks]).
+  final List<PieceRef> sideKicks;
+
   /// A move of [piece] from [from] to [to].
   const LegalMove({
     required this.piece,
@@ -68,6 +71,7 @@ final class LegalMove {
     required this.to,
     required this.kind,
     this.captures = const [],
+    this.sideKicks = const [],
   });
 
   /// Whether the move captures anything.
@@ -79,87 +83,138 @@ final class LegalMove {
   /// Whether the piece moves backward (always to capture).
   bool get isBackward => kind == MoveKind.backward;
 
+  /// Whether the piece turns into another colour's home stretch to kick
+  /// ([RuleSet.homeKicks]).
+  bool get isHomeKick => Progress.isRaid(to) && !Progress.isRaid(from);
+
   @override
   String toString() =>
       'LegalMove(piece $piece: $from → $to, ${kind.name}'
       '${isCapture ? ', captures $captures' : ''})';
 }
 
-/// Pieces of other seats standing on each ring cell.
-Map<int, List<PieceRef>> _ringOccupants(GameState state) {
+/// Pieces in play, by the grid cell they stand on.
+Map<int, List<PieceRef>> _occupants(GameState state) {
   final occupants = <int, List<PieceRef>>{};
   for (var s = 0; s < state.seats.length; s++) {
     final seat = state.seats[s];
     for (var p = 0; p < seat.pieces.length; p++) {
-      final ring = BoardGeometry.ringIndex(seat.colour, seat.pieces[p]);
-      if (ring != null) (occupants[ring] ??= []).add(PieceRef(s, p));
+      final progress = seat.pieces[p];
+      if (!Progress.isInPlay(progress)) continue;
+      (occupants[BoardGeometry.cellOf(seat.colour, progress)] ??= []).add(PieceRef(s, p));
     }
   }
   return occupants;
 }
 
-/// Every move the current player may make with [roll]. The one place move
-/// legality is decided.
+/// Every move the acting player ([GameState.actor]) may make with [roll].
+/// The one place move legality is decided.
 List<LegalMove> legalMoves(GameState state, int roll) {
   final rules = state.rules;
-  final seatIndex = state.turn;
-  final seat = state.current;
-  final occupants = _ringOccupants(state);
+  final seatIndex = state.actor;
+  final seat = state.seats[seatIndex];
+  final colour = seat.colour;
+  final occupants = _occupants(state);
   final moves = <LegalMove>[];
 
-  /// Captures at [progress], or null if the move is blocked by an own piece.
-  List<PieceRef>? landing(int progress, int movingPiece) {
-    if (progress == Progress.home) return const [];
-    for (var p = 0; p < seat.pieces.length; p++) {
-      if (p != movingPiece && seat.pieces[p] == progress && !rules.stacking) {
-        return null;
+  List<PieceRef> opponentsOn(int cell) => [
+    for (final ref in occupants[cell] ?? const <PieceRef>[])
+      if (ref.seat != seatIndex) ref,
+  ];
+
+  /// What landing at [to] kicks, or null if an own piece blocks it.
+  ({List<PieceRef> all, List<PieceRef> side})? landing(int to, int movingPiece) {
+    const none = (all: <PieceRef>[], side: <PieceRef>[]);
+    if (to == Progress.home) return none;
+    final cell = BoardGeometry.cellOf(colour, to);
+    final here = occupants[cell] ?? const <PieceRef>[];
+    if (!rules.stacking && here.any((r) => r.seat == seatIndex && r.piece != movingPiece)) {
+      return null;
+    }
+
+    final ring = BoardGeometry.ringIndex(colour, to);
+    if (ring == null) {
+      // A stretch cell: only raiders, or the owner's pieces under a raid,
+      // can be kicked there, and only with home kicks.
+      return rules.homeKicks ? (all: opponentsOn(cell), side: const []) : none;
+    }
+    final all = <PieceRef>[];
+    if (!(rules.safeSquares && BoardGeometry.isSafeRing(ring))) all.addAll(opponentsOn(cell));
+
+    final side = <PieceRef>[];
+    if (rules.sideKicks) {
+      final across = BoardGeometry.across(cell);
+      if (across != null) {
+        final (other, between) = across;
+        final blocked = (occupants[between] ?? const <PieceRef>[]).any(
+          (r) => !(r.seat == seatIndex && r.piece == movingPiece),
+        );
+        final otherRing = BoardGeometry.ring.indexOf(other);
+        final safe = rules.safeSquares && BoardGeometry.isSafeRing(otherRing);
+        if (!blocked && !safe) side.addAll(opponentsOn(other));
       }
     }
-    final ring = BoardGeometry.ringIndex(seat.colour, progress);
-    if (ring == null) return const [];
-    if (rules.safeSquares && BoardGeometry.isSafeRing(ring)) return const [];
-    return [
-      for (final ref in occupants[ring] ?? const <PieceRef>[])
-        if (ref.seat != seatIndex) ref,
-    ];
+    return (all: [...all, ...side], side: side);
+  }
+
+  void add(int piece, int from, int to, MoveKind kind, {bool onlyToKick = false}) {
+    final result = landing(to, piece);
+    if (result == null || (onlyToKick && result.all.isEmpty)) return;
+    moves.add(
+      LegalMove(
+        piece: piece,
+        from: from,
+        to: to,
+        kind: kind,
+        captures: result.all,
+        sideKicks: result.side,
+      ),
+    );
   }
 
   for (var p = 0; p < seat.pieces.length; p++) {
     final from = seat.pieces[p];
 
     if (from == Progress.base) {
-      if (roll != 6) continue;
-      final captures = landing(0, p);
-      if (captures != null) {
-        moves.add(
-          LegalMove(piece: p, from: from, to: 0, kind: MoveKind.leaveBase, captures: captures),
-        );
-      }
+      if (roll == 6) add(p, from, 0, MoveKind.leaveBase);
       continue;
     }
     if (from == Progress.home) continue;
 
-    var to = from + roll;
-    if (to > Progress.home && !rules.exactRollHome) to = Progress.home;
-    if (to <= Progress.home) {
-      final captures = landing(to, p);
-      if (captures != null) {
-        moves.add(
-          LegalMove(piece: p, from: from, to: to, kind: MoveKind.forward, captures: captures),
-        );
-      }
+    if (Progress.isRaid(from)) {
+      // In someone else's stretch: walk back out, then on along the ring.
+      final depth = Progress.raidDepth(from);
+      final entry = Progress.raidEntry(from);
+      add(
+        p,
+        from,
+        roll < depth ? Progress.raid(entry, depth - roll) : entry + roll - depth,
+        MoveKind.forward,
+      );
+      continue;
     }
 
+    var to = from + roll;
+    if (to > Progress.home && !rules.exactRollHome) to = Progress.home;
+    if (to <= Progress.home) add(p, from, to, MoveKind.forward);
+
+    if (!Progress.isOnRing(from)) continue;
+
+    // Backward only from the ring, never out of the home stretch, and onto
+    // the ring: behind the start the piece has to go round again.
     if (rules.backwardCaptures) {
-      final back = BoardGeometry.resolveBackward(from - roll);
-      // Only onto the ring: nobody else can be in this seat's home stretch.
-      if (Progress.isOnRing(back)) {
-        final captures = landing(back, p);
-        if (captures != null && captures.isNotEmpty) {
-          moves.add(
-            LegalMove(piece: p, from: from, to: back, kind: MoveKind.backward, captures: captures),
-          );
-        }
+      final back = from - roll;
+      if (Progress.isOnRing(back)) add(p, from, back, MoveKind.backward, onlyToKick: true);
+    }
+
+    // Turning into another colour's stretch, only to kick.
+    if (rules.homeKicks) {
+      for (var lane = 0; lane < BoardGeometry.colours; lane++) {
+        final entry = BoardGeometry.entryAhead(colour, lane, from);
+        if (entry == null) continue;
+        final depth = roll - (entry - from);
+        if (depth < 1 || depth > Progress.home - Progress.firstStretch) continue;
+        add(p, from, Progress.raid(entry, depth), MoveKind.forward, onlyToKick: true);
       }
     }
   }

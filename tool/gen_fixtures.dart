@@ -20,6 +20,7 @@ const scenarios = <String, RuleSet>{
     endWhenHumansDone: false,
   ),
   'no_backward': RuleSet(backwardCaptures: false, startAssist: false),
+  'ghana': RuleSet(sideKicks: true, homeKicks: true, labourers: true),
 };
 
 Map<String, Object?> record(String name, RuleSet rules, int seed, int players) {
