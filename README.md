@@ -3,7 +3,7 @@
 The rules and computer players of [Simple Ludo](https://play.google.com/store/apps/details?id=com.wayyyoutgames.six.me.ludo), as pure Dart. No Flutter, no Firebase, no dependencies: it runs in an app, on a server, in a test or on the command line.
 
 - **Immutable and deterministic.** Give it a game state and an action; get back the next state and a list of events saying what happened. The same state, action and dice always give the same result.
-- **Twelve house rules**, from safe squares and stacking to backward captures and catch-up sixes.
+- **Fifteen house rules**, from safe squares and stacking to backward captures and catch-up sixes, plus Ghanaian side kicks, home kicks and labourers.
 - **Computer players with personalities** (peaceful, average, vicious) that can shift with how the game treats them, scored with plain integers so you can tune them.
 - **Fair online play.** Every state carries a sequence number for rejecting stale actions, and everything turns into JSON and back.
 

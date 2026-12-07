@@ -1,4 +1,4 @@
-## Unreleased
+## 0.3.0
 
 - **Change:** a side kick now slides the kicker across the arm onto the kicked piece's cell. `LegalMove.to` and `Moved.to` are where it ends up; the new `LegalMove.landing` is where the roll took it, and `Moved.hops` ends with the slide. In its own arm, kicking from its start lane over to the end of its lap is a shortcut home; kicking from the end of its lap over to its start lane isn't allowed.
 - **Fix:** labourers freed together are freed in seat order, matching the TypeScript port.
