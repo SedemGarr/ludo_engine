@@ -158,6 +158,30 @@ abstract final class BoardGeometry {
     return null;
   }
 
+  /// For [RuleSet.sideKicks]: the progress a [colour] piece at ring progress
+  /// [progress] slides to after kicking straight across the arm, or null when
+  /// it can't side-kick from there.
+  ///
+  /// In other colours' arms it slides straight across, staying on its lap.
+  /// In its own arm, kicking from its start lane over to the end of its lap
+  /// is a shortcut: it lands near its home stretch. Kicking the other way,
+  /// from the end of its lap over to its start lane, isn't allowed.
+  static int? slideAcross(int colour, int progress) {
+    final at = ringIndex(colour, progress);
+    if (at == null) return null;
+    final pair = across(ring[at]);
+    if (pair == null) return null;
+    // Both cells as steps from this colour's start, 0 to 51.
+    int fromStart(int ringIndex) => (ringIndex - startRing(colour) + ringLength) % ringLength;
+    final here = fromStart(at);
+    final there = fromStart(ring.indexOf(pair.$1));
+    // Its own arm: the start lane runs from the cell behind its start
+    // (51) through 4, the end of its lap from 44 to 49.
+    if (here >= 44 && here <= 49) return null;
+    if (here == ringLength - 1 || here <= 4) return there;
+    return progress + there - here;
+  }
+
   /// The grid cell a piece stands on. Base pieces use their own base slot.
   static int cellOf(int colour, int progress, {int piece = 0}) {
     if (progress == Progress.base) return baseSlots[colour][piece];

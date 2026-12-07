@@ -1,3 +1,9 @@
+## Unreleased
+
+- **Change:** a side kick now slides the kicker across the arm onto the kicked piece's cell. `LegalMove.to` and `Moved.to` are where it ends up; the new `LegalMove.landing` is where the roll took it, and `Moved.hops` ends with the slide. In its own arm, kicking from its start lane over to the end of its lap is a shortcut home; kicking from the end of its lap over to its start lane isn't allowed.
+- **Fix:** labourers freed together are freed in seat order, matching the TypeScript port.
+- Ghana fixtures regenerated.
+
 ## 0.2.0
 
 - **Fix:** a backward capture across a piece's own start no longer wraps to the end of its lap. Progress now counts down past `Progress.behindStart` to `Progress.furthestBehind`, and the piece has to go all the way round again. Before, a piece one step out could kick backward and skip almost a whole lap.

@@ -52,8 +52,15 @@ final class LegalMove {
   /// The piece's progress before the move ([Progress.base] when leaving base).
   final int from;
 
-  /// The piece's progress after the move.
+  /// The piece's progress after the move. After a side kick
+  /// ([RuleSet.sideKicks]) that is the kicked piece's cell, across the arm
+  /// from [landing].
   final int to;
+
+  /// Where the roll lands the piece, before any side-kick slide across the
+  /// arm. The same as [to] for every other move.
+  int get landing => _landing ?? to;
+  final int? _landing;
 
   /// Out of base, forward or backward.
   final MoveKind kind;
@@ -72,7 +79,8 @@ final class LegalMove {
     required this.kind,
     this.captures = const [],
     this.sideKicks = const [],
-  });
+    int? landing,
+  }) : _landing = landing;
 
   /// Whether the move captures anything.
   bool get isCapture => captures.isNotEmpty;
@@ -122,9 +130,10 @@ List<LegalMove> legalMoves(GameState state, int roll) {
       if (ref.seat != seatIndex) ref,
   ];
 
-  /// What landing at [to] kicks, or null if an own piece blocks it.
-  ({List<PieceRef> all, List<PieceRef> side})? landing(int to, int movingPiece) {
-    const none = (all: <PieceRef>[], side: <PieceRef>[]);
+  /// What landing at [to] kicks, and where the piece ends up (across the
+  /// arm after a side kick), or null if an own piece blocks it.
+  ({List<PieceRef> all, List<PieceRef> side, int to})? landing(int to, int movingPiece) {
+    final none = (all: <PieceRef>[], side: <PieceRef>[], to: to);
     if (to == Progress.home) return none;
     final cell = BoardGeometry.cellOf(colour, to);
     final here = occupants[cell] ?? const <PieceRef>[];
@@ -136,12 +145,13 @@ List<LegalMove> legalMoves(GameState state, int roll) {
     if (ring == null) {
       // A stretch cell: only raiders, or the owner's pieces under a raid,
       // can be kicked there, and only with home kicks.
-      return rules.homeKicks ? (all: opponentsOn(cell), side: const []) : none;
+      return rules.homeKicks ? (all: opponentsOn(cell), side: const [], to: to) : none;
     }
     final all = <PieceRef>[];
     if (!(rules.safeSquares && BoardGeometry.isSafeRing(ring))) all.addAll(opponentsOn(cell));
 
     final side = <PieceRef>[];
+    var end = to;
     if (rules.sideKicks) {
       final across = BoardGeometry.across(cell);
       if (across != null) {
@@ -151,10 +161,17 @@ List<LegalMove> legalMoves(GameState state, int roll) {
         );
         final otherRing = BoardGeometry.ring.indexOf(other);
         final safe = rules.safeSquares && BoardGeometry.isSafeRing(otherRing);
-        if (!blocked && !safe) side.addAll(opponentsOn(other));
+        final victims = opponentsOn(other);
+        // The kicker slides across onto the victim's cell. Never across its
+        // own start into the end of its lap, past its home stretch's turn.
+        final slide = BoardGeometry.slideAcross(colour, to);
+        if (!blocked && !safe && victims.isNotEmpty && slide != null) {
+          side.addAll(victims);
+          end = slide;
+        }
       }
     }
-    return (all: [...all, ...side], side: side);
+    return (all: [...all, ...side], side: side, to: end);
   }
 
   void add(int piece, int from, int to, MoveKind kind, {bool onlyToKick = false}) {
@@ -164,7 +181,8 @@ List<LegalMove> legalMoves(GameState state, int roll) {
       LegalMove(
         piece: piece,
         from: from,
-        to: to,
+        to: result.to,
+        landing: to,
         kind: kind,
         captures: result.all,
         sideKicks: result.side,

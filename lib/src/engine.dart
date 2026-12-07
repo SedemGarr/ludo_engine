@@ -173,7 +173,16 @@ abstract final class Engine {
         piece: chosen.piece,
         from: chosen.from,
         to: chosen.to,
-        hops: BoardGeometry.hops(seat.colour, chosen.from, chosen.to, backward: chosen.isBackward),
+        hops: [
+          ...BoardGeometry.hops(
+            seat.colour,
+            chosen.from,
+            chosen.landing,
+            backward: chosen.isBackward,
+          ),
+          // A side kick slides across the arm onto the kicked piece's cell.
+          if (chosen.to != chosen.landing) BoardGeometry.cellOf(seat.colour, chosen.to),
+        ],
         backward: chosen.isBackward,
       ),
     );
@@ -259,10 +268,12 @@ abstract final class Engine {
   static GameState _endTurn(GameState state, List<GameEvent> events, {required bool extra}) {
     var cleared = state.copyWith(phase: Phase.roll, die: () => null, mover: () => null);
     // Nobody works for someone who's finished, and the finished don't work.
+    // Freed in seat order, as the TypeScript port (whose object keys can't
+    // keep insertion order) does.
     final freed = [
       for (final e in state.labour.entries)
         if (state.finishOrder.contains(e.value) || state.finishOrder.contains(e.key)) e,
-    ];
+    ]..sort((a, b) => a.key.compareTo(b.key));
     if (freed.isNotEmpty) {
       final labour = {...state.labour};
       for (final e in freed) {

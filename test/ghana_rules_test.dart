@@ -16,9 +16,56 @@ void main() {
         human(1, pieces: [32, b, b, b]),
       ], rules: rules);
       final move = legalMoves(s, 2).single;
-      expect(move.to, 3);
+      expect(move.landing, 3);
       expect(move.captures, [const PieceRef(1, 0)]);
       expect(move.sideKicks, [const PieceRef(1, 0)]);
+    });
+
+    test('in its own arm, from the start lane, the kicker slides across '
+        'to the end of its lap: a shortcut home', () {
+      final s = position([
+        human(0, pieces: [1, b, b, b]),
+        human(1, pieces: [32, b, b, b]),
+      ], rules: rules);
+      final move = legalMoves(s, 2).single;
+      expect(move.to, 45);
+      expect(BoardGeometry.cellOf(0, move.to), 68);
+    });
+
+    test('in its own arm, from the end of its lap, there is no side kick', () {
+      // Colour 0 at 44 rolls 2 to 46, cell 53. Across is cell 51 (ring 2),
+      // colour 1's progress 41.
+      final s = position([
+        human(0, pieces: [44, b, b, b]),
+        human(1, pieces: [41, b, b, b]),
+      ], rules: rules);
+      final move = legalMoves(s, 2).single;
+      expect(move.to, 46);
+      expect(move.captures, isEmpty);
+    });
+
+    test("in another colour's arm the kicker slides straight across", () {
+      // Colour 0 at 4 rolls 2 to 6, cell 94 (row 6, col 4). Across is cell
+      // 124 (ring 16), colour 1's progress 3, with colour 1's stretch cell
+      // 109 between.
+      final s = position([
+        human(0, pieces: [4, b, b, b]),
+        human(1, pieces: [3, b, b, b]),
+      ], rules: rules);
+      final move = legalMoves(s, 2).single;
+      expect(move.landing, 6);
+      expect(move.to, 16);
+      expect(move.sideKicks, [const PieceRef(1, 0)]);
+      expect(BoardGeometry.cellOf(0, move.to), 124);
+    });
+
+    test('a piece behind its start keeps its lap as it slides', () {
+      // As above, but a whole lap back.
+      final s = position([
+        human(0, pieces: [4 - 52, b, b, b]),
+        human(1, pieces: [3, b, b, b]),
+      ], rules: rules);
+      expect(legalMoves(s, 2).single.to, 16 - 52);
     });
 
     test('a piece on the cell between blocks it', () {
@@ -27,6 +74,37 @@ void main() {
         human(1, pieces: [32, b, b, b]),
       ], rules: rules);
       expect(legalMoves(s, 2).where((m) => m.piece == 0).single.captures, isEmpty);
+    });
+
+    test("anyone's piece on the cell between blocks it", () {
+      // Colour 0 at 4 rolls 2 to cell 94; across is cell 124 (colour 1's
+      // progress 3), and between is colour 1's stretch cell 109 (its 54).
+      final s = position([
+        human(0, pieces: [4, b, b, b]),
+        human(1, pieces: [3, 54, b, b]),
+      ], rules: rules);
+      final move = legalMoves(s, 2).single;
+      expect(move.captures, isEmpty);
+      expect(move.to, 6);
+    });
+
+    test('at the tip of an arm, a piece on the middle cell blocks it', () {
+      // Colour 1 at 34 rolls 2 to 36, cell 8 at the top tip. Across is cell 6,
+      // where colour 0 stands behind its start, over cell 7 (colour 2's 24).
+      GameState at({required bool blocker}) => position(
+        [
+          human(0, pieces: [-1, b, b, b]),
+          human(1, pieces: [34, b, b, b]),
+          human(2, pieces: [if (blocker) 24 else b, b, b, b]),
+        ],
+        rules: rules,
+        turn: 1,
+      );
+      expect(BoardGeometry.cellOf(2, 24), 7);
+      expect(legalMoves(at(blocker: false), 2).single.sideKicks, [const PieceRef(0, 0)]);
+      final blocked = legalMoves(at(blocker: true), 2).single;
+      expect(blocked.captures, isEmpty);
+      expect(blocked.to, 36);
     });
 
     test('off by default', () {
@@ -46,10 +124,14 @@ void main() {
         rules: rules,
         die: 2,
       );
-      final r = Engine.apply(s, const MoveAction(0, piece: 0, to: 3), rolls([]));
+      final r = Engine.apply(s, const MoveAction(0, piece: 0, to: 45), rolls([]));
       final captured = r.events.whereType<Captured>().single;
       expect(captured.side, isTrue);
       expect(r.state.seats[1].pieces[0], b);
+      expect(r.state.seats[0].pieces[0], 45);
+      final moved = r.events.whereType<Moved>().single;
+      expect(moved.to, 45);
+      expect(moved.hops, [51, 66, 68]);
     });
   });
 
