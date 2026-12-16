@@ -16,7 +16,12 @@ sealed class GameAction {
     final seat = json['seat'] as int;
     return switch (json['type']) {
       'roll' => RollAction(seat),
-      'move' => MoveAction(seat, piece: json['piece'] as int, to: json['to'] as int),
+      'move' => MoveAction(
+        seat,
+        piece: json['piece'] as int,
+        to: json['to'] as int,
+        roll: json['roll'] as int?,
+      ),
       'pass' => PassAction(seat),
       final type => throw FormatException('Unknown action type: $type'),
     };
@@ -41,14 +46,24 @@ final class MoveAction extends GameAction {
   /// The progress the piece ends on, as in [LegalMove.to].
   final int to;
 
+  /// Which of the rolls in hand to spend, as in [LegalMove.roll]. Null spends
+  /// the first one that makes the move.
+  final int? roll;
+
   /// [seat] moves [piece] to [to].
-  const MoveAction(super.seat, {required this.piece, required this.to});
+  const MoveAction(super.seat, {required this.piece, required this.to, this.roll});
 
   @override
-  Map<String, Object?> toJson() => {'type': 'move', 'seat': seat, 'piece': piece, 'to': to};
+  Map<String, Object?> toJson() => {
+    'type': 'move',
+    'seat': seat,
+    'piece': piece,
+    'to': to,
+    if (roll != null) 'roll': roll,
+  };
 }
 
-/// Give up the rest of the turn. Only allowed in [Phase.move], when a move
+/// Give up the rest of the turn, and any rolls not yet spent. Only allowed in [Phase.move], when a move
 /// is possible but the player would rather not.
 final class PassAction extends GameAction {
   /// [seat] passes.

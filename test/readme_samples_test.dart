@@ -27,10 +27,16 @@ void main() {
         const Seat(id: 'b', name: 'B', colour: 2),
       ],
     );
-    state = Engine.apply(state, RollAction(state.turn), rng).state;
-    expect(state.phase, Phase.move, reason: 'start assist: the first roll is a six');
+    while (state.phase == Phase.roll) {
+      state = Engine.apply(state, RollAction(state.turn), rng).state;
+    }
+    expect(state.dice.first, 6, reason: 'start assist: the first roll is a six');
     final move = Engine.currentMoves(state).first;
-    state = Engine.apply(state, MoveAction(state.turn, piece: move.piece, to: move.to), rng).state;
+    state = Engine.apply(
+      state,
+      MoveAction(state.actor, piece: move.piece, to: move.to, roll: move.roll),
+      rng,
+    ).state;
     expect(state.seats[0].pieces, contains(0));
   });
 }

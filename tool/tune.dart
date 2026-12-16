@@ -8,7 +8,7 @@ GameAction randomMover(GameState s, LudoRng rng) {
   if (s.phase == Phase.roll) return RollAction(s.turn);
   final moves = Engine.currentMoves(s);
   final m = moves[rng.nextInt(moves.length)];
-  return MoveAction(s.turn, piece: m.piece, to: m.to);
+  return MoveAction(s.actor, piece: m.piece, to: m.to, roll: m.roll);
 }
 
 Chooser ai(AiWeights w) =>

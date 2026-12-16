@@ -20,6 +20,8 @@ const scenarios = <String, RuleSet>{
     endWhenHumansDone: false,
   ),
   'no_backward': RuleSet(backwardCaptures: false, startAssist: false),
+  // As games ran before 0.4: no walls, and each six moved before the next roll.
+  'one_by_one': RuleSet(stacking: false, bankSixes: false),
   'ghana': RuleSet(sideKicks: true, homeKicks: true, labourers: true),
 };
 

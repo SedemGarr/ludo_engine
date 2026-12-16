@@ -6,7 +6,8 @@ final class RuleSet {
   /// A third six in a row ends the turn without a move.
   final bool threeSixesForfeit;
 
-  /// Your own pieces may share a cell.
+  /// Your own pieces may share a cell. Two or more together are a wall: no
+  /// opponent may land on them, pass them or kick them from across the arm.
   final bool stacking;
 
   /// Reaching home needs the exact number. When off, overshooting lands home.
@@ -51,11 +52,16 @@ final class RuleSet {
   /// you. Until they roll a six, every roll they make is yours to move with.
   final bool labourers;
 
+  /// A six is kept and the die rolled again before anything moves. The rolls
+  /// add up until one isn't a six, then are spent one at a time, in any
+  /// order, on any pieces. When off, each six is moved before the next roll.
+  final bool bankSixes;
+
   /// House rules. The defaults are the commonest way to play.
   const RuleSet({
     this.safeSquares = false,
     this.threeSixesForfeit = false,
-    this.stacking = false,
+    this.stacking = true,
     this.exactRollHome = true,
     this.backwardCaptures = true,
     this.startAssist = true,
@@ -68,6 +74,7 @@ final class RuleSet {
     this.sideKicks = false,
     this.homeKicks = false,
     this.labourers = false,
+    this.bankSixes = true,
   });
 
   /// These rules with the given ones changed.
@@ -87,6 +94,7 @@ final class RuleSet {
     bool? sideKicks,
     bool? homeKicks,
     bool? labourers,
+    bool? bankSixes,
   }) => RuleSet(
     safeSquares: safeSquares ?? this.safeSquares,
     threeSixesForfeit: threeSixesForfeit ?? this.threeSixesForfeit,
@@ -103,6 +111,7 @@ final class RuleSet {
     sideKicks: sideKicks ?? this.sideKicks,
     homeKicks: homeKicks ?? this.homeKicks,
     labourers: labourers ?? this.labourers,
+    bankSixes: bankSixes ?? this.bankSixes,
   );
 
   /// These rules as JSON, keyed by field name.
@@ -122,6 +131,7 @@ final class RuleSet {
     'sideKicks': sideKicks,
     'homeKicks': homeKicks,
     'labourers': labourers,
+    'bankSixes': bankSixes,
   };
 
   /// Missing keys fall back to the defaults, so older saves still load.
@@ -144,6 +154,7 @@ final class RuleSet {
       sideKicks: read('sideKicks', d.sideKicks),
       homeKicks: read('homeKicks', d.homeKicks),
       labourers: read('labourers', d.labourers),
+      bankSixes: read('bankSixes', d.bankSixes),
     );
   }
 

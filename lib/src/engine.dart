@@ -53,9 +53,13 @@ abstract final class Engine {
     ),
   );
 
-  /// Moves the current player could make with the die they're holding.
+  /// Moves the current player could make with any of the rolls they hold.
   static List<LegalMove> currentMoves(GameState state) =>
-      state.phase == Phase.move && state.die != null ? legalMoves(state, state.die!) : const [];
+      state.phase == Phase.move ? _movesWith(state, state.dice) : const [];
+
+  static List<LegalMove> _movesWith(GameState state, List<int> dice) => [
+    for (final roll in {...dice}) ...legalMoves(state, roll),
+  ];
 
   /// Plays [action] on [state] and returns the next state with the events
   /// that describe it. [rng] supplies the die for a roll.
@@ -91,6 +95,7 @@ abstract final class Engine {
         (rules.startAssist && seat.stats.rolls == 0) ||
         (rules.catchUpAssist &&
             boss == null &&
+            state.bank.isEmpty &&
             !seat.hasPiecesInPlay &&
             seat.pieces.contains(Progress.base));
     final value = assisted ? 6 : rng.nextInt(6) + 1;
@@ -113,6 +118,7 @@ abstract final class Engine {
       events.add(Forfeited(seat: state.turn));
       return _endTurn(next, events, extra: false);
     }
+    // [boss] is null with rolls in hand: a labourer's first six frees them.
     if (boss != null) {
       if (value == 6) {
         // Free, and the six is theirs to use.
@@ -128,7 +134,11 @@ abstract final class Engine {
         return working.copyWith(phase: Phase.move, die: () => value);
       }
     }
-    if (legalMoves(next, value).isEmpty) {
+    if (rules.bankSixes && value == 6) {
+      events.add(RollAgain(seat: state.turn));
+      return next.copyWith(bank: List.unmodifiable([...state.bank, value]));
+    }
+    if (_movesWith(next, [...state.bank, value]).isEmpty) {
       events.add(NoMoves(seat: state.turn));
       return _endTurn(next, events, extra: value == 6);
     }
@@ -140,17 +150,24 @@ abstract final class Engine {
     if (state.phase != Phase.move) {
       throw const IllegalActionException('Roll before moving');
     }
-    final die = state.die!;
-    final options = legalMoves(state, die);
-    final chosen = options.where((m) => m.piece == action.piece && m.to == action.to).firstOrNull;
+    final options = currentMoves(state);
+    final chosen = options
+        .where(
+          (m) =>
+              m.piece == action.piece &&
+              m.to == action.to &&
+              (action.roll == null || m.roll == action.roll),
+        )
+        .firstOrNull;
     if (chosen == null) {
-      throw IllegalActionException('Piece ${action.piece} cannot move to ${action.to} with a $die');
+      throw IllegalActionException(
+        'Piece ${action.piece} cannot move to ${action.to} with ${action.roll ?? state.dice}',
+      );
     }
 
     final seatIndex = state.actor;
     final seat = state.current;
     final labouring = state.mover != null;
-    final missedKick = !chosen.isCapture && options.any((m) => m.isCapture);
     final kicks = chosen.captures.length;
     final pieces = [...seat.pieces]..[chosen.piece] = chosen.to;
     final reachedHome = chosen.reachesHome;
@@ -159,14 +176,20 @@ abstract final class Engine {
       seatIndex,
       seat.copyWith(
         pieces: List.unmodifiable(pieces),
-        reputation: seat.reputation - kicks + (missedKick ? 1 : 0),
+        reputation: seat.reputation - kicks,
         stats: seat.stats.copyWith(
           kicks: seat.stats.kicks + kicks,
-          missedKicks: seat.stats.missedKicks + (missedKick ? 1 : 0),
           piecesHome: seat.stats.piecesHome + (reachedHome ? 1 : 0),
         ),
       ),
     );
+    final left = [...state.dice]..remove(chosen.roll);
+    // Passed up for good, rather than left for a roll still in hand.
+    if (!chosen.isCapture &&
+        options.any((m) => m.isCapture) &&
+        !_movesWith(next, left).any((m) => m.isCapture)) {
+      next = next.replaceSeat(seatIndex, _missedKick(next.seats[seatIndex]));
+    }
     events.add(
       Moved(
         seat: seatIndex,
@@ -181,9 +204,10 @@ abstract final class Engine {
             backward: chosen.isBackward,
           ),
           // A side kick slides across the arm onto the kicked piece's cell.
-          if (chosen.to != chosen.landing) BoardGeometry.cellOf(seat.colour, chosen.to),
+          if (chosen.sideKicks.isNotEmpty) BoardGeometry.cellOf(seat.colour, chosen.to),
         ],
         backward: chosen.isBackward,
+        roll: state.rules.bankSixes ? chosen.roll : null,
       ),
     );
 
@@ -239,34 +263,53 @@ abstract final class Engine {
     // A labourer's roll never earns their boss another go.
     final extra =
         !labouring &&
-        (die == 6 ||
+        ((chosen.roll == 6 && !rules.bankSixes) ||
             (rules.extraTurnOnCapture && chosen.isCapture) ||
             (rules.extraTurnOnHome && reachedHome));
-    return _endTurn(next, events, extra: extra);
+
+    if (left.isEmpty || next.finishOrder.contains(seatIndex)) {
+      return _endTurn(next, events, extra: extra);
+    }
+    if (extra) {
+      events.add(RollAgain(seat: state.turn));
+      return next.copyWith(phase: Phase.roll, die: () => null, bank: List.unmodifiable(left));
+    }
+    next = next.copyWith(die: () => left.last, bank: List.unmodifiable(left.take(left.length - 1)));
+    if (currentMoves(next).isEmpty) {
+      events.add(NoMoves(seat: seatIndex));
+      return _endTurn(next, events, extra: false);
+    }
+    return next;
   }
+
+  static Seat _missedKick(Seat seat) => seat.copyWith(
+    reputation: seat.reputation + 1,
+    stats: seat.stats.copyWith(missedKicks: seat.stats.missedKicks + 1),
+  );
 
   static GameState _pass(GameState state, List<GameEvent> events) {
     if (state.phase != Phase.move) {
       throw const IllegalActionException('Nothing to pass: roll first');
     }
-    final die = state.die!;
     var next = state;
-    if (legalMoves(state, die).any((m) => m.isCapture)) {
-      final seat = state.current;
-      next = state.replaceSeat(
-        state.actor,
-        seat.copyWith(
-          reputation: seat.reputation + 1,
-          stats: seat.stats.copyWith(missedKicks: seat.stats.missedKicks + 1),
-        ),
-      );
+    if (currentMoves(state).any((m) => m.isCapture)) {
+      next = state.replaceSeat(state.actor, _missedKick(state.current));
     }
     events.add(Passed(seat: state.actor));
-    return _endTurn(next, events, extra: die == 6 && state.mover == null);
+    return _endTurn(
+      next,
+      events,
+      extra: !state.rules.bankSixes && state.die == 6 && state.mover == null,
+    );
   }
 
   static GameState _endTurn(GameState state, List<GameEvent> events, {required bool extra}) {
-    var cleared = state.copyWith(phase: Phase.roll, die: () => null, mover: () => null);
+    var cleared = state.copyWith(
+      phase: Phase.roll,
+      die: () => null,
+      bank: const [],
+      mover: () => null,
+    );
     // Nobody works for someone who's finished, and the finished don't work.
     // Freed in seat order, as the TypeScript port (whose object keys can't
     // keep insertion order) does.
@@ -315,6 +358,11 @@ abstract final class Engine {
       });
     final finishOrder = List<int>.unmodifiable([...state.finishOrder, ...remaining]);
     events.add(GameEnded(finishOrder: finishOrder));
-    return state.copyWith(phase: Phase.ended, die: () => null, finishOrder: finishOrder);
+    return state.copyWith(
+      phase: Phase.ended,
+      die: () => null,
+      bank: const [],
+      finishOrder: finishOrder,
+    );
   }
 }

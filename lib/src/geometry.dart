@@ -6,10 +6,12 @@
 ///
 /// A piece's position is its *progress* along its own path:
 /// - [Progress.base]: waiting in base
-/// - [Progress.behindStart] down to [Progress.furthestBehind]: ring cells
-///   behind its start, reached only by backward captures. A piece there has
-///   not yet been round: it walks forward through its start and all the way
-///   round before it may enter its home stretch
+/// - [Progress.behindStart]: the ring cell just behind its start, reached only
+///   by a backward capture. It is past the turn to the home stretch, so a
+///   piece there goes all the way round. Further back than that, a backward
+///   capture lands at the end of the lap ([BoardGeometry.resolveBackward]).
+///   Games saved by 0.2 and 0.3 can hold pieces further behind, down to
+///   [Progress.furthestBehind]
 /// - 0–50: on the ring, 0 being its start cell
 /// - 51–55: its home stretch
 /// - [Progress.home]: finished
@@ -195,11 +197,11 @@ abstract final class BoardGeometry {
     return ring[ringIndex(colour, progress)!];
   }
 
-  /// The progress a backward move lands on, given `from - steps`: the same
-  /// number. Before 0.2.0, crossing behind the start wrapped to the end of
-  /// the lap, which let a backward capture skip almost a whole lap.
-  @Deprecated('Backward moves no longer wrap; use from - steps')
-  static int resolveBackward(int virtualProgress) => virtualProgress;
+  /// The progress a backward move lands on, given `from - steps`. Two or more
+  /// cells behind the start is the end of the lap, with the home stretch just
+  /// ahead. One behind is past the turn, so it stays [Progress.behindStart].
+  static int resolveBackward(int virtualProgress) =>
+      virtualProgress < Progress.behindStart ? virtualProgress + ringLength : virtualProgress;
 
   /// Safe squares (when the rule is on): every start cell and the cell
   /// eight steps after it.

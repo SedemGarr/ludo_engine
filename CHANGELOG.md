@@ -1,3 +1,12 @@
+## 0.4.0
+
+- **Change:** stacked pieces are a wall. With `stacking` on, two or more pieces of a colour on a cell can't be landed on, passed or kicked by anyone else, forwards, backwards, from across the arm, in a home stretch or out of base. Your own pieces go through. `stacking` is now **on by default**.
+- **New:** `RuleSet.bankSixes`, **on by default**. A six is kept and the die rolled again before anything moves; the rolls are then spent in any order on any pieces. `GameState.bank` holds the rolls made before `die`, and `GameState.dice` lists them all. `LegalMove.roll` and the optional `MoveAction.roll` say which one a move spends. A new event, `RollAgain`, marks a roll added to those in hand, and `Moved.roll` the one a move spent. States saved before 0.4 carry on without the rule.
+- **Change:** a backward capture two or more cells behind its own start lands at the end of the lap again, with the home stretch ahead, undoing a 0.2.0 change. One cell behind is past the turn, so that piece still goes all the way round.
+- **Change:** a capture still open to another roll in hand isn't counted as missed.
+- `AiWeights.wall`: the computer likes making walls.
+- Fixtures regenerated, with a `one_by_one` set for playing without the new rules.
+
 ## 0.3.0
 
 - **Change:** a side kick now slides the kicker across the arm onto the kicked piece's cell. `LegalMove.to` and `Moved.to` are where it ends up; the new `LegalMove.landing` is where the roll took it, and `Moved.hops` ends with the slide. In its own arm, kicking from its start lane over to the end of its lap is a shortcut home; kicking from the end of its lap over to its start lane isn't allowed.

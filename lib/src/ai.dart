@@ -48,6 +48,9 @@ final class AiWeights {
   /// Landing on a safe square (with [RuleSet.safeSquares]).
   final int safeSquare;
 
+  /// Landing on an own piece to make a wall (with [RuleSet.stacking]).
+  final int wall;
+
   /// Added to every option in casual mode so weak moves still get picked
   /// sometimes. Higher means more random.
   final int casualFloor;
@@ -70,6 +73,7 @@ final class AiWeights {
     this.danger = 3,
     this.escape = 2,
     this.safeSquare = 5,
+    this.wall = 4,
     this.casualFloor = 4,
   });
 
@@ -88,6 +92,7 @@ final class AiWeights {
     'danger': danger,
     'escape': escape,
     'safeSquare': safeSquare,
+    'wall': wall,
     'casualFloor': casualFloor,
   };
 
@@ -110,6 +115,7 @@ final class AiWeights {
       danger: read('danger', d.danger),
       escape: read('escape', d.escape),
       safeSquare: read('safeSquare', d.safeSquare),
+      wall: read('wall', d.wall),
       casualFloor: read('casualFloor', d.casualFloor),
     );
   }
@@ -144,7 +150,9 @@ abstract final class AiPlayer {
     final seat = state.actor;
     if (state.phase == Phase.roll) return RollAction(seat);
     final move = chooseMove(state, rng, weights: weights);
-    return move == null ? PassAction(seat) : MoveAction(seat, piece: move.piece, to: move.to);
+    return move == null
+        ? PassAction(seat)
+        : MoveAction(seat, piece: move.piece, to: move.to, roll: move.roll);
   }
 
   /// The move to play, or null to pass.
@@ -266,14 +274,31 @@ abstract final class AiPlayer {
       }
     }
 
-    s -= w.danger * threats(state, m.to);
-    if (m.from != Progress.base) s += w.escape * threats(state, m.from);
-
     final ring = BoardGeometry.ringIndex(seat.colour, m.to);
+    if (ring != null && _joinsOwn(state, m.piece, m.to)) {
+      s += w.wall;
+    } else {
+      s -= w.danger * threats(state, m.to);
+    }
+    if (m.from != Progress.base && !_joinsOwn(state, m.piece, m.from)) {
+      s += w.escape * threats(state, m.from);
+    }
+
     if (rules.safeSquares && ring != null && BoardGeometry.isSafeRing(ring)) {
       s += w.safeSquare;
     }
     return s;
+  }
+
+  /// Whether [piece] at [progress] shares a cell with another of its own.
+  static bool _joinsOwn(GameState state, int piece, int progress) {
+    final me = state.current;
+    final cell = BoardGeometry.cellOf(me.colour, progress);
+    for (var i = 0; i < me.pieces.length; i++) {
+      if (i == piece || !Progress.isInPlay(me.pieces[i])) continue;
+      if (BoardGeometry.cellOf(me.colour, me.pieces[i]) == cell) return true;
+    }
+    return false;
   }
 
   /// Opponent pieces that could capture the current seat's piece standing at

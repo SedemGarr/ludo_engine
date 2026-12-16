@@ -24,7 +24,7 @@ GameAction randomMover(GameState s, LudoRng rng) {
   if (s.phase == Phase.roll) return RollAction(s.turn);
   final moves = Engine.currentMoves(s);
   final m = moves[rng.nextInt(moves.length)];
-  return MoveAction(s.turn, piece: m.piece, to: m.to);
+  return MoveAction(s.actor, piece: m.piece, to: m.to, roll: m.roll);
 }
 
 void checkInvariants(GameState s) {
@@ -50,6 +50,16 @@ void checkInvariants(GameState s) {
       }
     }
   }
+  if (s.rules.stacking && !s.rules.safeSquares) {
+    final owner = <int, int>{};
+    for (final (i, seat) in s.seats.indexed) {
+      for (final p in seat.pieces.where(Progress.isInPlay)) {
+        final cell = BoardGeometry.cellOf(seat.colour, p);
+        expect(owner.putIfAbsent(cell, () => i), i, reason: 'two colours on cell $cell');
+      }
+    }
+  }
+  expect(s.phase == Phase.move, s.die != null, reason: 'a roll to spend, and only then');
   if (s.isOver) expect(s.finishOrder, hasLength(s.seats.length));
 }
 
@@ -67,6 +77,8 @@ void main() {
     ),
     'classic, no backward': RuleSet(backwardCaptures: false, startAssist: false),
     'ghana': RuleSet(sideKicks: true, homeKicks: true, labourers: true),
+    'sixes moved one by one': RuleSet(bankSixes: false),
+    'no stacking': RuleSet(stacking: false),
     'ghana, everything on': RuleSet(
       sideKicks: true,
       homeKicks: true,

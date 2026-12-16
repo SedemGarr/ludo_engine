@@ -264,8 +264,12 @@ final class GameState {
   /// Whether the current player rolls next or moves.
   final Phase phase;
 
-  /// The roll waiting to be used, during [Phase.move].
+  /// The latest roll waiting to be used, during [Phase.move].
   final int? die;
+
+  /// Rolls made before [die] and not yet spent, with [RuleSet.bankSixes].
+  /// Not empty in [Phase.roll] when the player is adding to them.
+  final List<int> bank;
 
   /// Sixes the current player has rolled in a row this turn.
   final int consecutiveSixes;
@@ -291,12 +295,16 @@ final class GameState {
     this.turn = 0,
     this.phase = Phase.roll,
     this.die,
+    this.bank = const [],
     this.consecutiveSixes = 0,
     this.finishOrder = const [],
     this.seq = 0,
     this.labour = const {},
     this.mover,
   });
+
+  /// Every roll in hand, oldest first: [bank], then [die].
+  List<int> get dice => [...bank, ?die];
 
   /// The seat to act now: [turn], except when it moves with a labourer's
   /// roll. Moves and passes come from this seat.
@@ -329,6 +337,7 @@ final class GameState {
     int? turn,
     Phase? phase,
     int? Function()? die,
+    List<int>? bank,
     int? consecutiveSixes,
     List<int>? finishOrder,
     int? seq,
@@ -340,6 +349,7 @@ final class GameState {
     turn: turn ?? this.turn,
     phase: phase ?? this.phase,
     die: die != null ? die() : this.die,
+    bank: bank ?? this.bank,
     consecutiveSixes: consecutiveSixes ?? this.consecutiveSixes,
     finishOrder: finishOrder ?? this.finishOrder,
     seq: seq ?? this.seq,
@@ -364,11 +374,16 @@ final class GameState {
     // Written only when in use, so states without them read as before.
     if (labour.isNotEmpty) 'labour': {for (final e in labour.entries) '${e.key}': e.value},
     if (mover != null) 'mover': mover,
+    if (bank.isNotEmpty) 'bank': bank,
   };
 
   /// Reads a state written by [toJson].
   factory GameState.fromJson(Map<String, Object?> json) => GameState(
-    rules: RuleSet.fromJson((json['rules'] as Map<Object?, Object?>).cast<String, Object?>()),
+    // A game saved before sixes could be kept carries on without.
+    rules: RuleSet.fromJson({
+      'bankSixes': false,
+      ...(json['rules'] as Map<Object?, Object?>).cast<String, Object?>(),
+    }),
     seats: [
       for (final s in json['seats'] as List<Object?>)
         Seat.fromJson((s as Map<Object?, Object?>).cast<String, Object?>()),
@@ -384,5 +399,6 @@ final class GameState {
         int.parse('${e.key}'): e.value as int,
     }),
     mover: json['mover'] as int?,
+    bank: List<int>.unmodifiable(json['bank'] as List<Object?>? ?? const []),
   );
 }

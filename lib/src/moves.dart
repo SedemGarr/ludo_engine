@@ -43,9 +43,12 @@ final class PieceRef {
       PieceRef(json['seat'] as int, json['piece'] as int);
 }
 
-/// A move the current player may make with their roll. Pass its [piece] and
-/// [to] in a [MoveAction] to play it.
+/// A move the current player may make with a roll. Pass its [piece], [to] and
+/// [roll] in a [MoveAction] to play it.
 final class LegalMove {
+  /// The roll this move spends, 1 to 6.
+  final int roll;
+
   /// Which of the player's pieces moves, 0 to 3.
   final int piece;
 
@@ -58,7 +61,8 @@ final class LegalMove {
   final int to;
 
   /// Where the roll lands the piece, before any side-kick slide across the
-  /// arm. The same as [to] for every other move.
+  /// arm. After a backward move behind the start, it counts down past 0 to
+  /// the same cell as [to]. The same as [to] for every other move.
   int get landing => _landing ?? to;
   final int? _landing;
 
@@ -73,6 +77,7 @@ final class LegalMove {
 
   /// A move of [piece] from [from] to [to].
   const LegalMove({
+    required this.roll,
     required this.piece,
     required this.from,
     required this.to,
@@ -115,6 +120,19 @@ Map<int, List<PieceRef>> _occupants(GameState state) {
   return occupants;
 }
 
+/// Cells where another player than [seatIndex] has two or more pieces: walls,
+/// with [RuleSet.stacking], that nobody else may land on or pass.
+Set<int> _walls(GameState state, Map<int, List<PieceRef>> occupants, int seatIndex) {
+  if (!state.rules.stacking) return const {};
+  final walls = <int>{};
+  for (final MapEntry(key: cell, value: refs) in occupants.entries) {
+    for (var s = 0; s < state.seats.length; s++) {
+      if (s != seatIndex && refs.where((r) => r.seat == s).length > 1) walls.add(cell);
+    }
+  }
+  return walls;
+}
+
 /// Every move the acting player ([GameState.actor]) may make with [roll].
 /// The one place move legality is decided.
 List<LegalMove> legalMoves(GameState state, int roll) {
@@ -123,6 +141,7 @@ List<LegalMove> legalMoves(GameState state, int roll) {
   final seat = state.seats[seatIndex];
   final colour = seat.colour;
   final occupants = _occupants(state);
+  final walls = _walls(state, occupants, seatIndex);
   final moves = <LegalMove>[];
 
   List<PieceRef> opponentsOn(int cell) => [
@@ -165,7 +184,7 @@ List<LegalMove> legalMoves(GameState state, int roll) {
         // The kicker slides across onto the victim's cell. Never across its
         // own start into the end of its lap, past its home stretch's turn.
         final slide = BoardGeometry.slideAcross(colour, to);
-        if (!blocked && !safe && victims.isNotEmpty && slide != null) {
+        if (!blocked && !safe && !walls.contains(other) && victims.isNotEmpty && slide != null) {
           side.addAll(victims);
           end = slide;
         }
@@ -174,15 +193,25 @@ List<LegalMove> legalMoves(GameState state, int roll) {
     return (all: [...all, ...side], side: side, to: end);
   }
 
-  void add(int piece, int from, int to, MoveKind kind, {bool onlyToKick = false}) {
+  void add(int piece, int from, int to, MoveKind kind, {bool onlyToKick = false, int? walkedTo}) {
+    if (walls.isNotEmpty) {
+      final path = BoardGeometry.hops(
+        colour,
+        from,
+        walkedTo ?? to,
+        backward: kind == MoveKind.backward,
+      );
+      if (path.any(walls.contains)) return;
+    }
     final result = landing(to, piece);
     if (result == null || (onlyToKick && result.all.isEmpty)) return;
     moves.add(
       LegalMove(
+        roll: roll,
         piece: piece,
         from: from,
         to: result.to,
-        landing: to,
+        landing: walkedTo ?? to,
         kind: kind,
         captures: result.all,
         sideKicks: result.side,
@@ -219,10 +248,19 @@ List<LegalMove> legalMoves(GameState state, int roll) {
     if (!Progress.isOnRing(from)) continue;
 
     // Backward only from the ring, never out of the home stretch, and onto
-    // the ring: behind the start the piece has to go round again.
+    // the ring: behind the start is the end of the lap, next to home.
     if (rules.backwardCaptures) {
       final back = from - roll;
-      if (Progress.isOnRing(back)) add(p, from, back, MoveKind.backward, onlyToKick: true);
+      if (Progress.isOnRing(back)) {
+        add(
+          p,
+          from,
+          BoardGeometry.resolveBackward(back),
+          MoveKind.backward,
+          onlyToKick: true,
+          walkedTo: back,
+        );
+      }
     }
 
     // Turning into another colour's stretch, only to kick.

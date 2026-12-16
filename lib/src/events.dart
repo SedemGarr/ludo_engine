@@ -20,6 +20,7 @@ sealed class GameEvent {
         value: i('value'),
         assisted: json['assisted'] as bool? ?? false,
       ),
+      'rollAgain' => RollAgain(seat: i('seat')),
       'noMoves' => NoMoves(seat: i('seat')),
       'forfeited' => Forfeited(seat: i('seat')),
       'moved' => Moved(
@@ -29,6 +30,7 @@ sealed class GameEvent {
         to: i('to'),
         hops: List<int>.unmodifiable(json['hops'] as List<Object?>? ?? const []),
         backward: json['backward'] as bool? ?? false,
+        roll: json['roll'] as int?,
       ),
       'captured' => Captured(
         by: i('by'),
@@ -75,7 +77,21 @@ final class Rolled extends GameEvent {
   };
 }
 
-/// The roll allows no move, so the turn passes on.
+/// The player keeps the rolls in hand and rolls again, before spending them:
+/// after a six with [RuleSet.bankSixes], or an extra turn earned with rolls
+/// still to spend.
+final class RollAgain extends GameEvent {
+  /// Who rolls.
+  final int seat;
+
+  /// [seat] rolls again.
+  const RollAgain({required this.seat});
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'rollAgain', 'seat': seat};
+}
+
+/// The rolls in hand allow no move, so the turn passes on.
 final class NoMoves extends GameEvent {
   /// Who rolled.
   final int seat;
@@ -119,6 +135,10 @@ final class Moved extends GameEvent {
   /// It moved backward, to capture.
   final bool backward;
 
+  /// The roll it spent, with [RuleSet.bankSixes]; otherwise null, as there is
+  /// only one to spend.
+  final int? roll;
+
   /// [seat]'s [piece] moved from [from] to [to] through [hops].
   const Moved({
     required this.seat,
@@ -127,6 +147,7 @@ final class Moved extends GameEvent {
     required this.to,
     required this.hops,
     this.backward = false,
+    this.roll,
   });
 
   @override
@@ -138,6 +159,7 @@ final class Moved extends GameEvent {
     'to': to,
     'hops': hops,
     'backward': backward,
+    if (roll != null) 'roll': roll,
   };
 }
 
