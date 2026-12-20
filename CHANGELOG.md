@@ -1,4 +1,4 @@
-## Unreleased
+## 0.4.1
 
 - `Seat.look`: an optional avatar code as text, beside `avatar`. Written to JSON only when set; older readers ignore it.
 - `Seat.fromJson` reads an `avatar` stored as a whole double, as JSON from JavaScript can give.
