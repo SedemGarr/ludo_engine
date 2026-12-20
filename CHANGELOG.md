@@ -1,3 +1,8 @@
+## Unreleased
+
+- `Seat.look`: an optional avatar code as text, beside `avatar`. Written to JSON only when set; older readers ignore it.
+- `Seat.fromJson` reads an `avatar` stored as a whole double, as JSON from JavaScript can give.
+
 ## 0.4.0
 
 - **Change:** stacked pieces are a wall. With `stacking` on, two or more pieces of a colour on a cell can't be landed on, passed or kicked by anyone else, forwards, backwards, from across the arm, in a home stretch or out of base. Your own pieces go through. `stacking` is now **on by default**.

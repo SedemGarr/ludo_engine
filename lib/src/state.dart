@@ -113,7 +113,7 @@ final class SeatStats {
   );
 }
 
-/// One player in the game. [id], [name] and [avatar] are carried for the UI
+/// One player in the game. [id], [name], [avatar] and [look] are carried for the UI
 /// and the server; the rules never look at them.
 final class Seat {
   /// Who this is to the app or server, e.g. a user id. Unique in the game.
@@ -124,6 +124,12 @@ final class Seat {
 
   /// An avatar code for the UI.
   final int avatar;
+
+  /// Another avatar code for the UI, as text, for avatar formats a number
+  /// can't hold; empty if there isn't one. Written only when set, and
+  /// ignored by readers that predate it, so apps can keep [avatar] for
+  /// those.
+  final String look;
 
   /// 0 to 3. Sets where the seat's pieces start and its turn order.
   final int colour;
@@ -151,6 +157,7 @@ final class Seat {
     required this.name,
     required this.colour,
     this.avatar = 0,
+    this.look = '',
     this.isAi = false,
     this.personality = Personality.averageJoe,
     this.reputation = 0,
@@ -165,11 +172,13 @@ final class Seat {
     required int colour,
     required Personality personality,
     int avatar = 0,
+    String look = '',
   }) => Seat(
     id: id,
     name: name,
     colour: colour,
     avatar: avatar,
+    look: look,
     isAi: true,
     personality: personality,
     reputation: personality.baseline,
@@ -198,6 +207,7 @@ final class Seat {
     String? id,
     String? name,
     int? avatar,
+    String? look,
     bool? isAi,
     Personality? personality,
     int? reputation,
@@ -208,6 +218,7 @@ final class Seat {
     name: name ?? this.name,
     colour: colour,
     avatar: avatar ?? this.avatar,
+    look: look ?? this.look,
     isAi: isAi ?? this.isAi,
     personality: personality ?? this.personality,
     reputation: (reputation ?? this.reputation).clamp(-Personality.limit, Personality.limit),
@@ -220,6 +231,7 @@ final class Seat {
     'id': id,
     'name': name,
     'avatar': avatar,
+    if (look.isNotEmpty) 'look': look,
     'colour': colour,
     'isAi': isAi,
     'personality': personality.name,
@@ -232,7 +244,8 @@ final class Seat {
   factory Seat.fromJson(Map<String, Object?> json) => Seat(
     id: json['id'] as String,
     name: json['name'] as String? ?? '',
-    avatar: json['avatar'] as int? ?? 0,
+    avatar: (json['avatar'] as num?)?.toInt() ?? 0,
+    look: json['look'] as String? ?? '',
     colour: json['colour'] as int,
     isAi: json['isAi'] as bool? ?? false,
     personality: Personality.values.byName(
