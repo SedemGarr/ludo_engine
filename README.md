@@ -128,9 +128,13 @@ Play them back one after another to animate a turn. Every event has `toJson` and
 
 `GameState`, `Seat`, `RuleSet`, `GameAction` and `GameEvent` all have `toJson` and `fromJson`. A state's `seq` goes up with every action: send the `seq` you acted on with each action and reject any that don't match, and players can never act on an out-of-date board.
 
+## In JavaScript and TypeScript
+
+[`npm/`](https://github.com/SedemGarr/ludo_engine/tree/main/npm) is the same engine for browsers and Node: `npm install @wayyyoutgames/ludo-engine`. It reads and writes the same JSON and plays the same games, so an app and a server can use one each.
+
 ## Tested against another engine
 
-`fixtures/` holds whole seeded games, recorded with their actions, events and final states. The tests replay them, and Simple Ludo's TypeScript server engine replays the same files, so the two can never disagree about a rule. If you change the rules on purpose, regenerate them with `dart run tool/gen_fixtures.dart`.
+`fixtures/` holds whole seeded games, recorded with their actions, events and final states. The tests replay them, and so do the npm package and Simple Ludo's TypeScript server engine, so they can never disagree about a rule. If you change the rules on purpose, regenerate them with `dart run tool/gen_fixtures.dart`, make the same change in `npm/src`, and run `npm test` in `npm/`.
 
 ## Licence
 

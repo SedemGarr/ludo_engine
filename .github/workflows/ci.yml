@@ -22,3 +22,17 @@ jobs:
       # change must regenerate them, so make sure that's been done.
       - run: dart run tool/gen_fixtures.dart && git diff --exit-code fixtures
       - run: dart pub publish --dry-run
+
+  # The TypeScript port has to play the same games.
+  npm:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: npm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test

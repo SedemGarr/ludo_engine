@@ -1,0 +1,51 @@
+{
+  "name": "@wayyyoutgames/ludo-engine",
+  "version": "0.4.1",
+  "description": "Ludo rules and computer players: sixteen house rules, AI personalities, deterministic turns and plain JSON states. The TypeScript twin of the ludo_engine Dart package.",
+  "keywords": [
+    "ludo",
+    "board-game",
+    "game-engine",
+    "game",
+    "ai"
+  ],
+  "license": "MIT",
+  "author": "Wayyy Out Games",
+  "homepage": "https://github.com/SedemGarr/ludo_engine/tree/main/npm#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SedemGarr/ludo_engine.git",
+    "directory": "npm"
+  },
+  "bugs": {
+    "url": "https://github.com/SedemGarr/ludo_engine/issues"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true});fs.copyFileSync('../LICENSE','LICENSE')\" && tsc",
+    "test": "npm run build && node --test",
+    "prepack": "npm test"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2"
+  }
+}
