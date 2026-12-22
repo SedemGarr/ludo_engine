@@ -137,6 +137,12 @@ export interface GameState {
   mover?: number;
   /** Rolls made before `die` and not yet spent, with bankSixes. Absent when empty. */
   bank?: number[];
+  /**
+   * Pieces of the turn's seat that kicked this turn (as string keys), each
+   * mapped to the rolls still in hand when it did: it can't spend those on
+   * itself. Absent when empty.
+   */
+  benched?: Record<string, number[]>;
 }
 
 /** Every roll in hand, oldest first. */
@@ -251,5 +257,8 @@ export function normalizeState(raw: unknown): GameState {
   if (json.labour && Object.keys(json.labour).length > 0) state.labour = { ...json.labour };
   if (json.mover !== undefined && json.mover !== null) state.mover = json.mover;
   if (json.bank && json.bank.length > 0) state.bank = [...json.bank];
+  if (json.benched && Object.keys(json.benched).length > 0) {
+    state.benched = Object.fromEntries(Object.entries(json.benched).map(([k, v]) => [k, [...v]]));
+  }
   return state;
 }

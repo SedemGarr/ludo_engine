@@ -1,3 +1,7 @@
+## 0.5.0
+
+- **Change:** a piece that kicks can't spend the rolls still in hand on itself. Rolled a 6 and a 2, moved six to kick, and the 2 goes to another piece or is lost; to use both on one piece, walk past instead. Rolls made after the kick, such as the next roll when sixes are moved one at a time, are its to use. `GameState.benched` maps each such piece to the rolls it can't use; it's written to JSON only when set, and older states play on without it.
+
 ## 0.4.1
 
 - `Seat.look`: an optional avatar code as text, beside `avatar`. Written to JSON only when set; older readers ignore it.

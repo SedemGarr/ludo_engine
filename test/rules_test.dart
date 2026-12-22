@@ -461,6 +461,78 @@ void main() {
       expect(r.state.dice, [6]);
     });
 
+    group('a piece that kicks', () {
+      // Red's piece at 2, six behind blue's piece on red's ring 8.
+      GameState kickable(List<int> pieces, {RuleSet rules = const RuleSet(startAssist: false)}) =>
+          position([
+            human(0, pieces: pieces),
+            human(1, pieces: [47, b, b, b]),
+          ], rules: rules);
+
+      test("can't spend the rest of the rolls on itself", () {
+        final s = rollAll(kickable([2, b, b, b]), [6, 2]);
+        final r = Engine.apply(s, const MoveAction(0, piece: 0, to: 8, roll: 6), rolls([]));
+        expect(r.events.whereType<Captured>(), hasLength(1));
+        expect(r.events.map((e) => e.runtimeType), contains(NoMoves));
+        expect(r.state.turn, 1, reason: 'nothing else could use the 2');
+        expect(r.state.seats[0].pieces, [8, b, b, b]);
+        expect(
+          () => Engine.apply(
+            s.copyWith(benched: {0: const [2]}, die: () => 2, bank: const []),
+            const MoveAction(0, piece: 0, to: 10, roll: 2),
+            rolls([]),
+          ),
+          throwsA(isA<IllegalActionException>()),
+        );
+      });
+
+      test('leaves the rest to other pieces', () {
+        final s = rollAll(kickable([2, 20, b, b]), [6, 2]);
+        final kicked = Engine.apply(s, const MoveAction(0, piece: 0, to: 8, roll: 6), rolls([])).state;
+        expect(kicked.turn, 0);
+        expect(Engine.currentMoves(kicked).map((m) => m.piece), [1]);
+        final end = Engine.apply(kicked, const MoveAction(0, piece: 1, to: 22, roll: 2), rolls([]));
+        expect(end.state.turn, 1);
+        expect(end.state.benched, isEmpty);
+      });
+
+      test('can still walk past with both rolls instead', () {
+        var s = rollAll(kickable([2, b, b, b]), [6, 2]);
+        s = Engine.apply(s, const MoveAction(0, piece: 0, to: 4, roll: 2), rolls([])).state;
+        s = Engine.apply(s, const MoveAction(0, piece: 0, to: 10, roll: 6), rolls([])).state;
+        expect(s.seats[0].pieces, [10, b, b, b]);
+        expect(s.seats[1].pieces, [47, b, b, b]);
+      });
+
+      test('can use a roll made after the kick', () {
+        const rules = RuleSet(startAssist: false, extraTurnOnCapture: true);
+        var s = rollAll(kickable([2, b, b, b], rules: rules), [6, 2]);
+        s = Engine.apply(s, const MoveAction(0, piece: 0, to: 8, roll: 6), rolls([])).state;
+        expect(s.phase, Phase.roll);
+        s = Engine.apply(s, const RollAction(0), rolls([3])).state;
+        expect(s.dice, [2, 3]);
+        expect([for (final m in Engine.currentMoves(s)) m.roll], [3]);
+      });
+
+      test('moves on its next six when sixes are moved one at a time', () {
+        const rules = RuleSet(startAssist: false, bankSixes: false);
+        var s = kickable([2, b, b, b], rules: rules);
+        s = Engine.apply(s, const RollAction(0), rolls([6])).state;
+        s = Engine.apply(s, const MoveAction(0, piece: 0, to: 8), rolls([])).state;
+        s = Engine.apply(s, const RollAction(0), rolls([3])).state;
+        expect(Engine.currentMoves(s).single.piece, 0);
+      });
+
+      test('stays benched through JSON', () {
+        final s = rollAll(kickable([2, 20, b, b]), [6, 2]);
+        final kicked = Engine.apply(s, const MoveAction(0, piece: 0, to: 8, roll: 6), rolls([])).state;
+        expect(kicked.benched, {0: [2]});
+        final copy = GameState.fromJson(kicked.toJson());
+        expect(copy.toJson(), kicked.toJson());
+        expect(Engine.currentMoves(copy).map((m) => m.piece), [1]);
+      });
+    });
+
     test('survives JSON, and older saves play on without it', () {
       final s = rollAll(start([10, b, b, b]), [6, 6, 3]);
       final copy = GameState.fromJson(s.toJson());

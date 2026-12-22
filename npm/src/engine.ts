@@ -99,8 +99,31 @@ export function aiTakeover(state: GameState, seat: number, personality: Personal
 export const currentMoves = (state: GameState): LegalMove[] =>
   state.phase === 'move' ? movesWith(state, dice(state)) : [];
 
+/** The moves with any of `rolls`, leaving out a benched piece's with a roll it held when it kicked. */
 const movesWith = (state: GameState, rolls: number[]): LegalMove[] =>
-  [...new Set(rolls)].flatMap((roll) => legalMoves(state, roll));
+  [...new Set(rolls)].flatMap((roll) => legalMoves(state, roll)).filter((m) => free(state, rolls, m));
+
+function free(state: GameState, rolls: number[], m: LegalMove): boolean {
+  if (state.mover !== undefined) return true;
+  const held = state.benched?.[String(m.piece)];
+  if (held === undefined) return true;
+  const count = (list: number[]) => list.filter((r) => r === m.roll).length;
+  return count(rolls) > count(held);
+}
+
+/** `benched` after `piece` spends `roll`: a roll a benched piece held is gone. */
+function spendRoll(benched: Record<string, number[]>, piece: number, roll: number): Record<string, number[]> {
+  const out: Record<string, number[]> = {};
+  for (const [key, held] of Object.entries(benched)) {
+    const rolls = [...held];
+    if (Number(key) !== piece) {
+      const i = rolls.indexOf(roll);
+      if (i >= 0) rolls.splice(i, 1);
+    }
+    if (rolls.length > 0) out[key] = rolls;
+  }
+  return out;
+}
 
 /**
  * Plays `action` on `state`, and returns the next state with the events that
@@ -212,6 +235,13 @@ function move(
 
   const left = dice(s);
   left.splice(left.indexOf(chosen.roll), 1);
+  if (!labouring) {
+    const benched = spendRoll(s.benched ?? {}, chosen.piece, chosen.roll);
+    // The kicker sits out the rest of the rolls in hand.
+    if (isCapture(chosen) && left.length > 0) benched[String(chosen.piece)] = [...left];
+    if (Object.keys(benched).length > 0) s.benched = benched;
+    else delete s.benched;
+  }
   // Passed up for good, rather than left for a roll still in hand.
   if (!isCapture(chosen) && options.some(isCapture) && !movesWith(s, left).some(isCapture)) missKick(seat);
   events.push({
@@ -309,6 +339,7 @@ function endTurn(s: GameState, events: GameEvent[], extra: boolean): void {
   s.die = null;
   delete s.bank;
   delete s.mover;
+  delete s.benched;
   // Nobody works for someone who's finished, and the finished don't work.
   for (const [key, boss] of Object.entries(s.labour ?? {})) {
     const labourer = Number(key);
@@ -351,5 +382,6 @@ function endIfOver(s: GameState, events: GameEvent[]): boolean {
   s.phase = 'ended';
   s.die = null;
   delete s.bank;
+  delete s.benched;
   return true;
 }

@@ -2,7 +2,7 @@ name: ludo_engine
 description: >-
   Ludo rules and computer players in pure Dart: sixteen house rules, AI
   personalities, deterministic turns and JSON for apps, servers and tests.
-version: 0.4.1
+version: 0.5.0
 repository: https://github.com/SedemGarr/ludo_engine
 issue_tracker: https://github.com/SedemGarr/ludo_engine/issues
 topics:

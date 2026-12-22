@@ -1,6 +1,6 @@
 {
   "name": "@wayyyoutgames/ludo-engine",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Ludo rules and computer players: sixteen house rules, AI personalities, deterministic turns and plain JSON states. The TypeScript twin of the ludo_engine Dart package.",
   "keywords": [
     "ludo",

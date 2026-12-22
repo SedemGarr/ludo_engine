@@ -301,6 +301,12 @@ final class GameState {
   /// [turn]'s own. See [actor].
   final int? mover;
 
+  /// Pieces of [turn]'s seat that kicked this turn, each mapped to the rolls
+  /// that were still in hand when it did. A piece can't spend those on
+  /// itself: after a kick, the rest of those rolls go to other pieces. Rolls
+  /// made after the kick are its to use.
+  final Map<int, List<int>> benched;
+
   /// A game state. Start a game with [Engine.newGame] rather than this.
   const GameState({
     required this.rules,
@@ -314,6 +320,7 @@ final class GameState {
     this.seq = 0,
     this.labour = const {},
     this.mover,
+    this.benched = const {},
   });
 
   /// Every roll in hand, oldest first: [bank], then [die].
@@ -356,6 +363,7 @@ final class GameState {
     int? seq,
     Map<int, int>? labour,
     int? Function()? mover,
+    Map<int, List<int>>? benched,
   }) => GameState(
     rules: rules ?? this.rules,
     seats: seats ?? this.seats,
@@ -368,6 +376,7 @@ final class GameState {
     seq: seq ?? this.seq,
     labour: labour ?? this.labour,
     mover: mover != null ? mover() : this.mover,
+    benched: benched ?? this.benched,
   );
 
   /// This state with the seat at [index] replaced by [seat].
@@ -388,6 +397,7 @@ final class GameState {
     if (labour.isNotEmpty) 'labour': {for (final e in labour.entries) '${e.key}': e.value},
     if (mover != null) 'mover': mover,
     if (bank.isNotEmpty) 'bank': bank,
+    if (benched.isNotEmpty) 'benched': {for (final e in benched.entries) '${e.key}': e.value},
   };
 
   /// Reads a state written by [toJson].
@@ -413,5 +423,9 @@ final class GameState {
     }),
     mover: json['mover'] as int?,
     bank: List<int>.unmodifiable(json['bank'] as List<Object?>? ?? const []),
+    benched: Map<int, List<int>>.unmodifiable({
+      for (final e in (json['benched'] as Map<Object?, Object?>? ?? const {}).entries)
+        int.parse('${e.key}'): List<int>.unmodifiable(e.value as List<Object?>),
+    }),
   );
 }

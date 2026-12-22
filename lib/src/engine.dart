@@ -57,9 +57,33 @@ abstract final class Engine {
   static List<LegalMove> currentMoves(GameState state) =>
       state.phase == Phase.move ? _movesWith(state, state.dice) : const [];
 
+  /// The moves with any of [dice], leaving out a benched piece's (see
+  /// [GameState.benched]) with a roll it held when it kicked.
   static List<LegalMove> _movesWith(GameState state, List<int> dice) => [
-    for (final roll in {...dice}) ...legalMoves(state, roll),
+    for (final roll in {...dice})
+      for (final m in legalMoves(state, roll))
+        if (_free(state, dice, m)) m,
   ];
+
+  static bool _free(GameState state, List<int> dice, LegalMove m) {
+    if (state.mover != null) return true;
+    final held = state.benched[m.piece];
+    if (held == null) return true;
+    int count(List<int> rolls) => rolls.where((r) => r == m.roll).length;
+    return count(dice) > count(held);
+  }
+
+  /// [benched] after [piece] spends [roll]: a roll a benched piece held is
+  /// gone, so it isn't held any more.
+  static Map<int, List<int>> _spend(Map<int, List<int>> benched, int piece, int roll) {
+    final out = <int, List<int>>{};
+    for (final e in benched.entries) {
+      final rolls = [...e.value];
+      if (e.key != piece) rolls.remove(roll);
+      if (rolls.isNotEmpty) out[e.key] = List.unmodifiable(rolls);
+    }
+    return out;
+  }
 
   /// Plays [action] on [state] and returns the next state with the events
   /// that describe it. [rng] supplies the die for a roll.
@@ -184,6 +208,12 @@ abstract final class Engine {
       ),
     );
     final left = [...state.dice]..remove(chosen.roll);
+    if (!labouring) {
+      final benched = _spend(state.benched, chosen.piece, chosen.roll);
+      // The kicker sits out the rest of the rolls in hand.
+      if (chosen.isCapture && left.isNotEmpty) benched[chosen.piece] = List.unmodifiable(left);
+      next = next.copyWith(benched: Map.unmodifiable(benched));
+    }
     // Passed up for good, rather than left for a roll still in hand.
     if (!chosen.isCapture &&
         options.any((m) => m.isCapture) &&
@@ -309,6 +339,7 @@ abstract final class Engine {
       die: () => null,
       bank: const [],
       mover: () => null,
+      benched: const {},
     );
     // Nobody works for someone who's finished, and the finished don't work.
     // Freed in seat order, as the TypeScript port (whose object keys can't
@@ -362,6 +393,7 @@ abstract final class Engine {
       phase: Phase.ended,
       die: () => null,
       bank: const [],
+      benched: const {},
       finishOrder: finishOrder,
     );
   }

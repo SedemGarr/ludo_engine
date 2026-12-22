@@ -90,7 +90,7 @@ The board is the classic 15 × 15 cross, with four colours, 0 to 3, starting 13 
 | `catchUpAssist` | off | With no pieces in play, the next roll is a six |
 | `extraTurnOnCapture` | off | Capturing earns another roll |
 | `extraTurnOnHome` | off | Bringing a piece home earns another roll |
-| `bankSixes` | on | A six is kept and rolled again before moving; the rolls are then spent in any order, on any pieces |
+| `bankSixes` | on | A six is kept and rolled again before moving; the rolls are then spent in any order, on any pieces. A piece that kicks can't spend the rest on itself |
 | `sideKicks` | off | Landing on a square also kicks an opponent straight across the arm |
 | `homeKicks` | off | Pieces can be kicked in their home column |
 | `labourers` | off | Kick a player's last piece in play and their rolls are yours until they throw a six |
