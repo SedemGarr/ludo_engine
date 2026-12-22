@@ -1,3 +1,11 @@
+## 0.6.0
+
+- **New:** `AiPlayer.plan` plays the whole hand. It tries every order and piece for the rolls in hand and plays the first move of the best plan, so it holds a kick back for its last roll rather than lose a roll to it. Each move is scored as `AiPlayer.score` scores it, and the plan adds what that can't see (`AiPlayer.shape`): walls that hold opponents up, a wall across an opponent's way home, and the extra risk to a piece far along. Between equal plans it moves the piece furthest along. `personality`, `target` and `allow` let a caller give it its own style.
+- **Change:** with `hardcoreAi`, computer players plan (above). Against the one-move AI over thousands of seeded games it wins 58% of two-player games and 31% of four-player games (an even share is 25%) with sixes kept, and breaks even with one six at a time. Ordinary computer players are unchanged.
+- **New:** `AiWeights.risk`, `block` and `homeBlock` for planning, and `runner` (push one piece home) and `spreader` (bring everyone out), off by default, for players with a style.
+- **New:** planning weighs danger by its odds: with `bankSixes`, an opponent 7 to 12 cells behind (a six and then the rest) counts a sixth as much as one within six in `risk`, and `AiWeights.farDanger` (off by default; it measured worse) can add more. With `exactRollHome`, `AiWeights.options` rewards keeping die values usable, so the endgame doesn't wait on one number.
+- A piece that kicks on its way out of base, on its own start square, isn't benched: it can spend the other rolls in hand.
+
 ## 0.5.0
 
 - **Change:** a piece that kicks can't spend the rolls still in hand on itself. Rolled a 6 and a 2, moved six to kick, and the 2 goes to another piece or is lost; to use both on one piece, walk past instead. Rolls made after the kick, such as the next roll when sixes are moved one at a time, are its to use. `GameState.benched` maps each such piece to the rolls it can't use; it's written to JSON only when set, and older states play on without it.

@@ -478,7 +478,13 @@ void main() {
         expect(r.state.seats[0].pieces, [8, b, b, b]);
         expect(
           () => Engine.apply(
-            s.copyWith(benched: {0: const [2]}, die: () => 2, bank: const []),
+            s.copyWith(
+              benched: {
+                0: const [2],
+              },
+              die: () => 2,
+              bank: const [],
+            ),
             const MoveAction(0, piece: 0, to: 10, roll: 2),
             rolls([]),
           ),
@@ -488,7 +494,11 @@ void main() {
 
       test('leaves the rest to other pieces', () {
         final s = rollAll(kickable([2, 20, b, b]), [6, 2]);
-        final kicked = Engine.apply(s, const MoveAction(0, piece: 0, to: 8, roll: 6), rolls([])).state;
+        final kicked = Engine.apply(
+          s,
+          const MoveAction(0, piece: 0, to: 8, roll: 6),
+          rolls([]),
+        ).state;
         expect(kicked.turn, 0);
         expect(Engine.currentMoves(kicked).map((m) => m.piece), [1]);
         final end = Engine.apply(kicked, const MoveAction(0, piece: 1, to: 22, roll: 2), rolls([]));
@@ -523,10 +533,30 @@ void main() {
         expect(Engine.currentMoves(s).single.piece, 0);
       });
 
+      test('coming out of base onto a kick, moves on', () {
+        final s = rollAll(
+          position([
+            human(0, pieces: [b, b, b, b]),
+            human(1, pieces: [39, b, b, b]), // red's start
+          ]),
+          [6, 3],
+        );
+        final out = Engine.apply(s, const MoveAction(0, piece: 0, to: 0, roll: 6), rolls([]));
+        expect(out.events.whereType<Captured>(), hasLength(1));
+        expect(out.state.benched, isEmpty);
+        expect(Engine.currentMoves(out.state).map((m) => (m.piece, m.to)), [(0, 3)]);
+      });
+
       test('stays benched through JSON', () {
         final s = rollAll(kickable([2, 20, b, b]), [6, 2]);
-        final kicked = Engine.apply(s, const MoveAction(0, piece: 0, to: 8, roll: 6), rolls([])).state;
-        expect(kicked.benched, {0: [2]});
+        final kicked = Engine.apply(
+          s,
+          const MoveAction(0, piece: 0, to: 8, roll: 6),
+          rolls([]),
+        ).state;
+        expect(kicked.benched, {
+          0: [2],
+        });
         final copy = GameState.fromJson(kicked.toJson());
         expect(copy.toJson(), kicked.toJson());
         expect(Engine.currentMoves(copy).map((m) => m.piece), [1]);

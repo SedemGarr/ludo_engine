@@ -95,7 +95,7 @@ The board is the classic 15 × 15 cross, with four colours, 0 to 3, starting 13 
 | `homeKicks` | off | Pieces can be kicked in their home column |
 | `labourers` | off | Kick a player's last piece in play and their rolls are yours until they throw a six |
 | `adaptiveAi` | on | Computer players' personalities shift with how the game treats them |
-| `hardcoreAi` | off | Computer players always take their best move instead of a weighted pick |
+| `hardcoreAi` | off | Computer players plan their whole hand and play the best plan, instead of a weighted pick of single moves |
 | `endWhenHumansDone` | on | The game ends once every human has finished |
 
 A six always earns another roll. With `bankSixes` it comes straight away; without, after the six is moved.
@@ -113,6 +113,8 @@ Each computer seat has a `Personality`:
 With `adaptiveAi`, every seat has a reputation: capturing lowers it and passing up a capture raises it, and a computer player's personality follows its own reputation. A peaceful player that keeps getting kicked turns vicious.
 
 `AiPlayer.rank(state)` scores every legal move. The score adds up `AiWeights`: progress, leaving base, reaching home, capturing (by personality), danger where a piece lands, escaping a threat, and more. All are integers, and `AiWeights.fromJson` lets you tune them without a release (Simple Ludo reads them from Remote Config). Without `hardcoreAi`, the computer picks with a weighted chance rather than always taking the top move, so it plays like a person.
+
+`AiPlayer.plan(state, rng)` plays the whole hand: it tries every order and piece for the rolls in hand, scores each move as `rank` does, adds what single moves can't see (`AiPlayer.shape`: walls holding opponents up, a wall across their way home, risk to pieces far along weighted by the odds of being reached, and die values left usable in the endgame) and plays the first move of the best plan. `hardcoreAi` players use it. The `runner` and `spreader` weights give a player a style, and `allow` keeps moves out of every step. `dart run tool/plan_check.dart` and `tool/plan_tune4.dart` measure it against the one-move AI.
 
 When a player leaves an online game, `Engine.aiTakeover(state, seat)` hands their seat to the computer.
 

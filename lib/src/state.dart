@@ -304,7 +304,8 @@ final class GameState {
   /// Pieces of [turn]'s seat that kicked this turn, each mapped to the rolls
   /// that were still in hand when it did. A piece can't spend those on
   /// itself: after a kick, the rest of those rolls go to other pieces. Rolls
-  /// made after the kick are its to use.
+  /// made after the kick are its to use, and a piece that kicks on its way
+  /// out of base isn't benched at all.
   final Map<int, List<int>> benched;
 
   /// A game state. Start a game with [Engine.newGame] rather than this.

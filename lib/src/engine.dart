@@ -210,8 +210,11 @@ abstract final class Engine {
     final left = [...state.dice]..remove(chosen.roll);
     if (!labouring) {
       final benched = _spend(state.benched, chosen.piece, chosen.roll);
-      // The kicker sits out the rest of the rolls in hand.
-      if (chosen.isCapture && left.isNotEmpty) benched[chosen.piece] = List.unmodifiable(left);
+      // The kicker sits out the rest of the rolls in hand, unless it kicked
+      // on its way out of base: that piece may move on.
+      if (chosen.isCapture && chosen.kind != MoveKind.leaveBase && left.isNotEmpty) {
+        benched[chosen.piece] = List.unmodifiable(left);
+      }
       next = next.copyWith(benched: Map.unmodifiable(benched));
     }
     // Passed up for good, rather than left for a roll still in hand.

@@ -110,19 +110,18 @@ void main() {
     expect(kick, lessThan(calm));
   });
 
-  test('hardcore breaks ties with the rng', () {
+  test('hardcore moves the piece furthest along between equal moves', () {
     final s = position(
       [
-        bot(0, pieces: [b, b, b, b]),
+        bot(0, pieces: [10, 30, b, b]),
         human(1),
       ],
-      die: 6,
+      die: 2,
       rules: hard,
     );
-    final picks = {
-      for (var seed = 0; seed < 20; seed++) AiPlayer.chooseMove(s, SeededRng(seed))!.piece,
-    };
-    expect(picks.length, greaterThan(1));
+    for (var seed = 0; seed < 5; seed++) {
+      expect(AiPlayer.chooseMove(s, SeededRng(seed))!.piece, 1);
+    }
   });
 
   test('casual picks are weighted but every option stays possible', () {
@@ -137,6 +136,121 @@ void main() {
     }
     expect(counts.keys, containsAll([0, 1]));
     expect(counts[0]!, greaterThan(counts[1]!));
+  });
+
+  group('planning the whole hand', () {
+    // Red's piece at 16; blue's on red's ring 18 (blue 5) and 24 (blue 11).
+    GameState twoTargets() => position([
+      bot(0, pieces: [16, h, h, h]),
+      human(1, pieces: [5, 11, b, b]),
+    ], rules: hard).copyWith(phase: Phase.move, bank: const [6], die: () => 2);
+
+    test('saves the kick for the last roll rather than lose a roll to it', () {
+      final s = twoTargets();
+      // One move at a time, the kick with the 2 looks best, and then the 6 is
+      // lost: the piece that kicked can't use it.
+      expect(AiPlayer.rank(s).first.move.to, 18);
+      final m = AiPlayer.plan(s, SeededRng(1))!;
+      expect((m.to, m.roll), (22, 6));
+      final after = Engine.apply(s, MoveAction(0, piece: 0, to: 22, roll: 6), SeededRng(1)).state;
+      expect(AiPlayer.plan(after, SeededRng(1))!.to, 24, reason: 'and kicks with the 2');
+    });
+
+    test('with one roll it plays what the one-move score likes best', () {
+      final rng = SeededRng(7);
+      var s = Engine.newGame(
+        rules: const RuleSet(adaptiveAi: false, bankSixes: false),
+        seats: [
+          Seat.ai(id: 'a', name: 'a', colour: 0, personality: Personality.averageJoe),
+          Seat.ai(id: 'b', name: 'b', colour: 2, personality: Personality.averageJoe),
+        ],
+      );
+      var checked = 0;
+      while (!s.isOver) {
+        if (s.phase == Phase.move) {
+          final ranked = AiPlayer.rank(s);
+          // No style or blocking, so the one-move score is all there is.
+          final m = AiPlayer.plan(
+            s,
+            rng,
+            weights: const AiWeights(risk: 0, block: 0, homeBlock: 0),
+          );
+          if (ranked.length > 1 && ranked[0].score != ranked[1].score) {
+            expect((m!.piece, m.to), (ranked.first.move.piece, ranked.first.move.to));
+            checked++;
+          }
+        }
+        s = Engine.apply(s, AiPlayer.decide(s, rng), rng).state;
+      }
+      expect(checked, greaterThan(10));
+    });
+
+    test('a wall just ahead of an opponent is worth more than one behind them', () {
+      GameState wallAt(int at) => position([
+        bot(0, pieces: [at, at, b, b]),
+        human(1, pieces: [5, b, b, b]), // red's ring 18
+      ]);
+      const w = AiWeights(risk: 0);
+      expect(AiPlayer.shape(wallAt(21), 0, w), greaterThan(AiPlayer.shape(wallAt(12), 0, w)));
+    });
+
+    test('a wall across an opponent\'s way home is worth more', () {
+      // Blue's column starts after their progress 50: red's ring 11.
+      GameState wallAt(int at) => position([
+        bot(0, pieces: [at, at, b, b]),
+        human(1, pieces: [20, b, b, b]),
+      ]);
+      const w = AiWeights(risk: 0, block: 0);
+      expect(AiPlayer.shape(wallAt(9), 0, w), greaterThan(AiPlayer.shape(wallAt(30), 0, w)));
+    });
+
+    test('a runner pushes its leader on; a spreader brings pieces out', () {
+      final s = position([
+        bot(0, pieces: [20, b, b, b]),
+        human(1),
+      ], rules: hard).copyWith(phase: Phase.move, bank: const [6], die: () => 6);
+      final runner = AiPlayer.plan(s, SeededRng(1), weights: const AiWeights(runner: 12))!;
+      final spreader = AiPlayer.plan(s, SeededRng(1), weights: const AiWeights(spreader: 30))!;
+      expect(runner.piece, 0);
+      expect(spreader.from, b);
+    });
+
+    test('a threat from far off counts only when sixes are kept', () {
+      // Red's piece on ring 40; blue at their 17 (ring 30) is ten behind, and
+      // at their 14 (ring 27) thirteen.
+      GameState behind(int blue, RuleSet rules) => position([
+        bot(0, pieces: [40, b, b, b]),
+        human(1, pieces: [blue, b, b, b]),
+      ], rules: rules);
+      const w = AiWeights(farDanger: 5, risk: 0, options: 0, block: 0, homeBlock: 0);
+      expect(AiPlayer.shape(behind(17, const RuleSet()), 0, w), -5);
+      expect(AiPlayer.shape(behind(17, const RuleSet(bankSixes: false)), 0, w), 0);
+      expect(
+        AiPlayer.shape(behind(14, const RuleSet()), 0, w),
+        0,
+        reason: 'thirteen is out of reach',
+      );
+    });
+
+    test('the endgame keeps rolls it can use', () {
+      // One piece four from home can use 1 to 4; one on the ring, anything.
+      GameState with2(int a, int c) => position([
+        bot(0, pieces: [a, c, h, h]),
+        human(1),
+      ]);
+      const w = AiWeights(risk: 0, block: 0, homeBlock: 0);
+      expect(AiPlayer.shape(with2(52, 54), 0, w), 4 * w.options);
+      expect(AiPlayer.shape(with2(52, 30), 0, w), 6 * w.options);
+      expect(AiPlayer.shape(with2(52, 54), 0, const AiWeights(options: 4)), isNot(0));
+      final off = with2(52, 54).copyWith(rules: const RuleSet(exactRollHome: false));
+      expect(AiPlayer.shape(off, 0, w), 0, reason: 'overshooting lands home anyway');
+    });
+
+    test('allow keeps moves out of every step of the plan', () {
+      final m = AiPlayer.plan(twoTargets(), SeededRng(1), allow: (m) => m.captures.isEmpty)!;
+      expect(m.captures, isEmpty);
+      expect(AiPlayer.plan(twoTargets(), SeededRng(1), allow: (_) => false), isNull);
+    });
   });
 
   test('weights round-trip and tolerate missing keys', () {
