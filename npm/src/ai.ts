@@ -1,7 +1,26 @@
 // Port of lib/src/ai.dart. Integer scores only, so both engines pick identically.
 import { type GameAction, apply, currentMoves } from './engine.js';
-import { Progress, RING_LENGTH, cellOf, effective, isInPlay, isRaid, isSafeRing, ringIndex, startRing } from './geometry.js';
-import { type LegalMove, isCapture, reachesHome } from './moves.js';
+import {
+  Progress,
+  RING,
+  RING_LENGTH,
+  across,
+  cellOf,
+  effective,
+  entryAhead,
+  hops,
+  isInPlay,
+  isOnRing,
+  isRaid,
+  isSafeRing,
+  raid,
+  raidDepth,
+  raidLane,
+  ringIndex,
+  slideAcross,
+  startRing,
+} from './geometry.js';
+import { type LegalMove, isCapture, legalMoves, reachesHome } from './moves.js';
 import type { LudoRng } from './rng.js';
 import {
   type GameState,
@@ -9,6 +28,7 @@ import {
   activeSeats,
   actor,
   effectivePersonality,
+  hasFinished,
   hasPiecesInPlay,
   totalProgress,
 } from './state.js';
@@ -59,6 +79,18 @@ export interface AiWeights {
   runner: number;
   /** When planning: per piece out and on its way. Off (0) by default. */
   spreader: number;
+  /** With labourers: kicking an opponent's last piece in play, so their rolls are yours until they throw a six. */
+  labour: number;
+  /** When planning, with labourers: per threat to your own last piece in play. */
+  lastPiece: number;
+  /** A move that earns another roll. */
+  extraTurn: number;
+  /** When planning: per opponent piece that could capture one of yours where the plan leaves it. Off (0) by default. */
+  exposed: number;
+  /** When planning: per 10 steps an opponent's next roll could be expected to take off you. */
+  foresight: number;
+  /** How strongly a casual pick leans to the better moves: a share is the score over the worst one's, to this power (1 to 3). */
+  casualPower: number;
 }
 
 /** Weights tuned by playing thousands of games. */
@@ -78,13 +110,19 @@ export const DEFAULT_WEIGHTS: AiWeights = {
   safeSquare: 5,
   wall: 4,
   casualFloor: 4,
-  risk: 2,
+  risk: 0,
   farDanger: 0,
   options: 4,
   block: 3,
   homeBlock: 6,
   runner: 0,
   spreader: 0,
+  labour: 20,
+  lastPiece: 4,
+  extraTurn: 8,
+  exposed: 0,
+  foresight: 15,
+  casualPower: 2,
 };
 
 /** Weights from JSON. Unknown keys are ignored and missing ones fall back to the defaults. */
@@ -115,11 +153,22 @@ export function chooseMove(state: GameState, rng: LudoRng, weights: AiWeights = 
   // At its hardest it plans the whole hand.
   if (state.rules.hardcoreAi) return plan(state, rng, weights);
 
-  const candidates = rank(state, weights);
+  return pickCasually(rank(state, weights), rng, weights);
+}
+
+/** One of `candidates`, best first as {@link rank} gives them: better ones more often, but any of them sometimes. */
+export function pickCasually(
+  candidates: ScoredMove[],
+  rng: LudoRng,
+  weights: AiWeights = DEFAULT_WEIGHTS,
+): LegalMove | null {
   if (candidates.length === 0) return null;
 
   const lowest = candidates[candidates.length - 1].score;
-  const shares = candidates.map((c) => c.score - lowest + weights.casualFloor);
+  const shares = candidates.map((c) => {
+    const lead = c.score - lowest + weights.casualFloor;
+    return weights.casualPower <= 1 ? lead : weights.casualPower === 2 ? lead * lead : lead * lead * lead;
+  });
   let pick = rng.nextInt(shares.reduce((a, b) => a + b, 0));
   for (let i = 0; i < candidates.length; i++) {
     pick -= shares[i];
@@ -137,7 +186,7 @@ export interface ScoredMove {
 /** The moves the player to act would consider, by personality, best first. */
 export function rank(state: GameState, weights: AiWeights = DEFAULT_WEIGHTS): ScoredMove[] {
   const personality = effectivePersonality(state.seats[actor(state)], state.rules);
-  const options = filter(currentMoves(state), personality, state.rules.hardcoreAi);
+  const options = filter(currentMoves(state), personality);
   const target = leader(state);
   const scored = options.map((m) => ({ move: m, score: score(state, m, personality, target, weights) }));
   // Insertion sort, stable, matching the Dart engine.
@@ -153,19 +202,9 @@ export function rank(state: GameState, weights: AiWeights = DEFAULT_WEIGHTS): Sc
   return scored;
 }
 
-function filter(moves: LegalMove[], personality: Personality, hardcore: boolean): LegalMove[] {
-  switch (personality) {
-    case 'pacifist':
-      return moves.filter((m) => !isCapture(m) || m.kind === 'leaveBase');
-    case 'averageJoe':
-      return moves;
-    case 'vicious': {
-      if (!hardcore) return moves;
-      const kicks = moves.filter(isCapture);
-      return kicks.length === 0 ? moves : kicks;
-    }
-  }
-}
+/** A pacifist only makes kicks it can't avoid. Everyone else weighs kicks against their other moves. */
+const filter = (moves: LegalMove[], personality: Personality): LegalMove[] =>
+  personality !== 'pacifist' ? moves : moves.filter((m) => !isCapture(m) || m.kind === 'leaveBase');
 
 /** The opponent furthest ahead, who non-pacifists like to knock back. */
 function leader(state: GameState): number | null {
@@ -191,6 +230,27 @@ export function score(
   w: AiWeights,
 ): number {
   const seat = state.seats[actor(state)];
+  let s = gain(state, m, personality, target, w);
+
+  const field = new Field(state);
+  const ring = ringIndex(seat.colour, m.to);
+  if (joinsOwn(state, m.piece, m.to)) {
+    if (ring !== null) s += w.wall;
+  } else {
+    s -= w.danger * field.threats(actor(state), m.to);
+  }
+  if (m.from !== Progress.base && !joinsOwn(state, m.piece, m.from)) {
+    s += w.escape * field.threats(actor(state), m.from);
+  }
+
+  if (state.rules.safeSquares && ring !== null && isSafeRing(ring)) s += w.safeSquare;
+  return s;
+}
+
+/** What `m` gains there and then, whatever the danger where it lands. */
+function gain(state: GameState, m: LegalMove, personality: Personality, target: number | null, w: AiWeights): number {
+  const rules = state.rules;
+  const seat = state.seats[actor(state)];
   const from = m.from === Progress.base ? Progress.behindStart : effective(m.from);
   const to = effective(m.to);
   let s = (to - from) * w.progress;
@@ -212,12 +272,20 @@ export function score(
     if (victim.seat === target && personality !== 'pacifist') s += w.target;
   }
 
-  const ring = ringIndex(seat.colour, m.to);
-  if (ring !== null && joinsOwn(state, m.piece, m.to)) s += w.wall;
-  else s -= w.danger * threats(state, m.to);
-  if (m.from !== Progress.base && !joinsOwn(state, m.piece, m.from)) s += w.escape * threats(state, m.from);
-
-  if (state.rules.safeSquares && ring !== null && isSafeRing(ring)) s += w.safeSquare;
+  if (rules.labourers && personality !== 'pacifist') {
+    for (const v of new Set(m.captures.map((c) => c.seat))) {
+      const kicked = m.captures.filter((c) => c.seat === v).length;
+      const out = state.seats[v].pieces.filter(isInPlay).length;
+      if (kicked === out && state.labour?.[String(v)] === undefined) s += w.labour;
+    }
+  }
+  // A labourer's roll never earns another.
+  if (
+    state.mover === undefined &&
+    ((rules.extraTurnOnCapture && isCapture(m)) || (rules.extraTurnOnHome && reachesHome(m)))
+  ) {
+    s += w.extraTurn;
+  }
   return s;
 }
 
@@ -228,37 +296,118 @@ function joinsOwn(state: GameState, piece: number, progress: number): boolean {
   return me.pieces.some((p, i) => i !== piece && isInPlay(p) && cellOf(me.colour, p) === cell);
 }
 
-/** Opponent pieces that could capture the acting player's piece at `progress` on their next roll. */
+/**
+ * Opponent pieces that could capture the acting player's piece at `progress`
+ * on their next roll, by whatever kicks the rules allow. Walls in their way count.
+ */
 export function threats(state: GameState, progress: number): number {
-  return threatsTo(state, actor(state), progress);
+  return new Field(state).threats(actor(state), progress);
 }
 
-function threatsTo(state: GameState, seat: number, progress: number): number {
-  const me = state.seats[seat];
-  const ring = ringIndex(me.colour, progress);
-  if (ring === null) return 0;
-  if (state.rules.safeSquares && isSafeRing(ring)) return 0;
+/** The board by cell, for working out who could kick what. */
+class Field {
+  /** Per cell, a bit for each seat with a piece there, and with two or more. */
+  private readonly here = new Map<number, number>();
+  private readonly walls = new Map<number, number>();
 
-  let count = 0;
-  state.seats.forEach((enemy, s) => {
-    if (s === seat) return;
-    for (const p of enemy.pieces) {
-      if (p === Progress.base) {
-        if (ring === startRing(enemy.colour)) count++;
-        continue;
+  constructor(private readonly state: GameState) {
+    state.seats.forEach((seat, s) => {
+      for (const p of seat.pieces) {
+        if (!isInPlay(p)) continue;
+        const cell = cellOf(seat.colour, p);
+        const seats = this.here.get(cell) ?? 0;
+        if ((seats & (1 << s)) !== 0) this.walls.set(cell, (this.walls.get(cell) ?? 0) | (1 << s));
+        this.here.set(cell, seats | (1 << s));
       }
-      const theirs = ringIndex(enemy.colour, p);
-      if (theirs === null) continue;
-      const ahead = (ring - theirs + RING_LENGTH) % RING_LENGTH;
-      if (ahead >= 1 && ahead <= 6 && p + ahead <= Progress.lastRing) {
-        count++;
-        continue;
-      }
-      const behind = (theirs - ring + RING_LENGTH) % RING_LENGTH;
-      if (state.rules.backwardCaptures && behind >= 1 && behind <= 6) count++;
+    });
+  }
+
+  /** Whether somebody's wall on `cell` stops `seat`. */
+  private stops(seat: number, cell: number): boolean {
+    return this.state.rules.stacking && ((this.walls.get(cell) ?? 0) & ~(1 << seat)) !== 0;
+  }
+
+  /** Opponent pieces that could kick `seat`'s piece at `progress` with one roll, or only those of the seat `from`. */
+  threats(seat: number, progress: number, from?: number): number {
+    if (!isInPlay(progress)) return 0;
+    const rules = this.state.rules;
+    const colour = this.state.seats[seat].colour;
+    const cell = cellOf(colour, progress);
+    const ring = ringIndex(colour, progress);
+    if (ring === null) return rules.homeKicks ? this.inColumn(seat, progress, cell, from) : 0;
+    if (rules.safeSquares && isSafeRing(ring)) return 0;
+
+    // The cell a side kick comes from, unless something stands between.
+    let opposite: number | null = null;
+    if (rules.sideKicks) {
+      const pair = across(cell);
+      if (pair !== null && !this.here.has(pair[1])) opposite = RING.indexOf(pair[0]);
     }
-  });
-  return count;
+    let count = 0;
+    this.state.seats.forEach((enemy, e) => {
+      if (e === seat || (from !== undefined && e !== from) || this.stops(e, cell)) return;
+      const side = opposite !== null && slides(enemy.colour, opposite) ? opposite : null;
+      for (const p of enemy.pieces) {
+        if (this.reaches(e, enemy.colour, p, ring) || (side !== null && this.reaches(e, enemy.colour, p, side))) {
+          count++;
+        }
+      }
+    });
+    return count;
+  }
+
+  /** Whether `seat`'s piece at `p` can land on `ring` with one roll. */
+  private reaches(seat: number, colour: number, p: number, ring: number): boolean {
+    if (p === Progress.base) return ring === startRing(colour) && !this.stops(seat, RING[ring]);
+    const from = ringIndex(colour, p);
+    if (from === null) return false;
+    const clear = (steps: number, way: number): boolean => {
+      for (let i = 1; i <= steps; i++) {
+        if (this.stops(seat, RING[(from + i * way + RING_LENGTH) % RING_LENGTH])) return false;
+      }
+      return true;
+    };
+    const ahead = (ring - from + RING_LENGTH) % RING_LENGTH;
+    if (ahead >= 1 && ahead <= 6 && p + ahead <= Progress.lastRing && clear(ahead, 1)) return true;
+    const behind = (from - ring + RING_LENGTH) % RING_LENGTH;
+    return this.state.rules.backwardCaptures && behind >= 1 && behind <= 6 && clear(behind, -1);
+  }
+
+  /** Threats to a piece in a home column, its own or one it's raiding. */
+  private inColumn(seat: number, progress: number, cell: number, from?: number): number {
+    const colour = this.state.seats[seat].colour;
+    const raiding = isRaid(progress);
+    const lane = raiding ? raidLane(colour, progress) : colour;
+    const depth = raiding ? raidDepth(progress) : progress - Progress.lastRing;
+    let count = 0;
+    this.state.seats.forEach((enemy, e) => {
+      if (e === seat || (from !== undefined && e !== from) || this.stops(e, cell)) return;
+      for (const p of enemy.pieces) {
+        if (!isInPlay(p) || isRaid(p)) continue;
+        let to: number;
+        let steps: number;
+        if (enemy.colour === lane) {
+          to = Progress.lastRing + depth;
+          steps = to - p;
+        } else {
+          if (!isOnRing(p)) continue;
+          const entry = entryAhead(enemy.colour, lane, p);
+          if (entry === null) continue;
+          to = raid(entry, depth);
+          steps = entry - p + depth;
+        }
+        if (steps < 1 || steps > 6) continue;
+        if (!hops(enemy.colour, p, to).some((c) => this.stops(e, c))) count++;
+      }
+    });
+    return count;
+  }
+}
+
+/** Whether a `colour` piece landing on `ring` may slide across from there. */
+function slides(colour: number, ring: number): boolean {
+  const at = (ring - startRing(colour) + RING_LENGTH) % RING_LENGTH;
+  return slideAcross(colour, at > Progress.lastRing ? at - RING_LENGTH : at) !== null;
 }
 
 /** Options for {@link plan}. */
@@ -284,9 +433,9 @@ const noDice: LudoRng = {
 
 /**
  * The move that starts the best plan for every roll in hand, or null to pass.
- * A plan is worth what {@link score} gives each of its moves, plus how much
- * better it leaves what that can't see ({@link shape}). Between equal plans
- * it moves the piece furthest along. `rng` isn't used; it's there for the API.
+ * A plan is worth what each of its moves gains, plus how much better it leaves
+ * the board ({@link shape}), less what opponents could do next. Between equal
+ * plans it moves the piece furthest along. `rng` isn't used; it's there for the API.
  */
 export function plan(
   state: GameState,
@@ -299,30 +448,46 @@ export function plan(
   const mood = personality ?? effectivePersonality(state.seats[seat], state.rules);
   const aim = target === undefined || target === null ? leader(state) : target;
   const options = (s: GameState) =>
-    filter(currentMoves(s), mood, s.rules.hardcoreAi).filter((m) => allow === undefined || allow(m));
-  const before = shape(state, seat, weights);
+    filter(
+      currentMoves(s).filter((m) => allow === undefined || allow(m)),
+      mood,
+    );
+  const worth = (s: GameState) => shape(s, seat, weights) + standing(s, seat, weights);
+  const before = worth(state);
   const play = (s: GameState, m: LegalMove) =>
     apply(s, { type: 'move', seat, piece: m.piece, to: m.to, roll: m.roll }, noDice).state;
 
   let budget = PLAN_BUDGET;
-  const line = (s: GameState, depth: number): number => {
-    if (depth === 0 || s.phase !== 'move' || actor(s) !== seat || s.turn !== state.turn) {
-      return shape(s, seat, weights) - before;
+  const line = (at: GameState, depth: number): [number, GameState] => {
+    let s = at;
+    // An extra roll is already in the score; plan on with the rolls kept.
+    if (s.phase === 'roll' && s.turn === state.turn && s.bank !== undefined && s.bank.length > 0) {
+      const kept = s.bank.slice(0, -1);
+      s = { ...s, phase: 'move', die: s.bank[s.bank.length - 1] };
+      if (kept.length > 0) s.bank = kept;
+      else delete s.bank;
     }
+    if (depth === 0 || s.phase !== 'move' || actor(s) !== seat || s.turn !== state.turn) return [worth(s) - before, s];
     const moves = options(s);
-    if (moves.length === 0 || budget <= 0) return shape(s, seat, weights) - before;
-    let best: number | null = null;
+    if (moves.length === 0 || budget <= 0) return [worth(s) - before, s];
+    let best: [number, GameState] | null = null;
     for (const m of moves) {
       budget--;
-      const v = score(s, m, mood, aim, weights) + line(play(s, m), depth - 1);
-      if (best === null || v > best) best = v;
+      const [rest, end] = line(play(s, m), depth - 1);
+      const v = gain(s, m, mood, aim, weights) + rest;
+      if (best === null || v > best[0]) best = [v, end];
     }
     return best!;
   };
 
   const first = options(state);
   if (first.length === 0) return null;
-  const scores = first.map((m) => score(state, m, mood, aim, weights) + line(play(state, m), PLAN_DEPTH - 1));
+  if (first.length === 1) return first[0];
+  const scores = first.map((m) => {
+    const [rest, end] = line(play(state, m), PLAN_DEPTH - 1);
+    const loss = weights.foresight === 0 ? 0 : Math.trunc((expectedLoss(end, seat) * weights.foresight) / 60);
+    return gain(state, m, mood, aim, weights) + rest - loss;
+  });
   // Between equal plans, the one that moves the piece furthest along.
   let pick = 0;
   for (let i = 1; i < first.length; i++) {
@@ -354,6 +519,55 @@ function farThreats(state: GameState, seat: number, progress: number): number {
 /** How far along the piece a move starts from is, base last. */
 const along = (m: LegalMove): number => (m.from === Progress.base ? Progress.base : effective(m.from));
 
+/** Where `seat`'s pieces stand: walled, safe or in danger. */
+function standing(state: GameState, seat: number, w: AiWeights): number {
+  const me = state.seats[seat];
+  const field = new Field(state);
+  let s = 0;
+  const cells = new Set<number>();
+  for (const p of me.pieces) {
+    if (!isInPlay(p)) continue;
+    const cell = cellOf(me.colour, p);
+    const ring = ringIndex(me.colour, p);
+    if (cells.has(cell) && ring !== null) s += w.wall;
+    cells.add(cell);
+    if (w.exposed !== 0) s -= w.exposed * field.threats(seat, p);
+    if (state.rules.safeSquares && ring !== null && isSafeRing(ring)) s += w.safeSquare;
+  }
+  return s;
+}
+
+/** Steps `seat` stands to lose to each opponent's next roll at worst, summed over opponents and die values. */
+function expectedLoss(state: GameState, seat: number): number {
+  const me = state.seats[seat];
+  const out = me.pieces.filter(isInPlay).length;
+  const field = new Field(state);
+  let total = 0;
+  state.seats.forEach((other, o) => {
+    if (o === seat || hasFinished(other) || state.labour?.[String(o)] !== undefined) return;
+    // Most can't kick anything: no need to play their rolls out. Threats leave out raiders.
+    if (!other.pieces.some(isRaid) && !me.pieces.some((p) => field.threats(seat, p, o) > 0)) return;
+    const theirs = { ...state, turn: o };
+    delete theirs.mover;
+    for (let roll = 1; roll <= 6; roll++) {
+      let worst = 0;
+      for (const m of legalMoves(theirs, roll)) {
+        let loss = 0;
+        let lost = 0;
+        for (const v of m.captures) {
+          if (v.seat !== seat) continue;
+          lost++;
+          loss += effective(me.pieces[v.piece]) + 1;
+        }
+        if (state.rules.labourers && lost > 0 && lost === out) loss += 15;
+        if (loss > worst) worst = loss;
+      }
+      total += worst;
+    }
+  });
+  return total;
+}
+
 /**
  * What `seat`'s board is worth beyond what {@link score} counts move by move:
  * walls that hold opponents up, the extra risk to pieces far along, and style.
@@ -377,10 +591,19 @@ export function shape(state: GameState, seat: number, w: AiWeights): number {
   }
   s += out * w.spreader + (lead ?? 0) * w.runner;
 
+  // Working out threats is most of the cost, so only if they'd count.
+  const guarded = w.risk !== 0 || (rules.labourers && out === 1 && w.lastPiece !== 0);
+  const field = new Field(state);
   const walls = new Set<number>();
   for (const p of me.pieces) {
     const ring = ringIndex(me.colour, p);
-    if (ring === null) continue;
+    if (ring === null) {
+      if (!guarded || !isInPlay(p)) continue;
+      const threatened = field.threats(seat, p);
+      s -= Math.trunc((threatened * 6 * (effective(p) + 1) * w.risk) / 60);
+      if (rules.labourers && out === 1) s -= threatened * w.lastPiece;
+      continue;
+    }
     const walled = rules.stacking && (cells.get(cellOf(me.colour, p)) ?? 0) > 1;
     if (walled) {
       walls.add(ring);
@@ -388,10 +611,10 @@ export function shape(state: GameState, seat: number, w: AiWeights): number {
     }
     const far = rules.bankSixes ? farThreats(state, seat, p) : 0;
     s -= far * w.farDanger;
-    if (w.risk !== 0) {
-      const odds = threatsTo(state, seat, p) * 6 + far;
-      s -= Math.trunc((odds * (effective(p) + 1) * w.risk) / 60);
-    }
+    if (!guarded) continue;
+    const threatened = field.threats(seat, p);
+    s -= Math.trunc(((threatened * 6 + far) * (effective(p) + 1) * w.risk) / 60);
+    if (rules.labourers && out === 1) s -= threatened * w.lastPiece;
   }
 
   if (rules.exactRollHome && w.options !== 0) {

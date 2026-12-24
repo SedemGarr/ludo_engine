@@ -87,6 +87,31 @@ final class AiWeights {
   /// everyone out. Off (0) by default.
   final int spreader;
 
+  /// With [RuleSet.labourers]: kicking an opponent's last piece in play, so
+  /// their rolls are yours until they throw a six.
+  final int labour;
+
+  /// When planning, with [RuleSet.labourers]: per threat to your own last
+  /// piece in play.
+  final int lastPiece;
+
+  /// A move that earns another roll ([RuleSet.extraTurnOnCapture],
+  /// [RuleSet.extraTurnOnHome]).
+  final int extraTurn;
+
+  /// When planning: per opponent piece that could capture one of yours where
+  /// the plan leaves it, for a cautious player. Off (0) by default:
+  /// [foresight] weighs danger better.
+  final int exposed;
+
+  /// When planning: per 10 steps an opponent's next roll could be expected
+  /// to take off you, playing out every roll of each.
+  final int foresight;
+
+  /// How strongly a casual pick leans to the better moves: each move's share
+  /// is its score over the worst one's, to this power (1 to 3).
+  final int casualPower;
+
   // Tuned with tool/tune.dart: ~84% against a random mover, ~70% against
   // the first version of these weights (leaveBase 10, danger 8, escape 6).
   /// Weights for scoring moves. The defaults are tuned; change one to
@@ -107,13 +132,19 @@ final class AiWeights {
     this.safeSquare = 5,
     this.wall = 4,
     this.casualFloor = 4,
-    this.risk = 2,
+    this.risk = 0,
     this.farDanger = 0,
     this.options = 4,
     this.block = 3,
     this.homeBlock = 6,
     this.runner = 0,
     this.spreader = 0,
+    this.labour = 20,
+    this.lastPiece = 4,
+    this.extraTurn = 8,
+    this.exposed = 0,
+    this.foresight = 15,
+    this.casualPower = 2,
   });
 
   /// These weights as JSON, keyed by field name.
@@ -140,6 +171,12 @@ final class AiWeights {
     'homeBlock': homeBlock,
     'runner': runner,
     'spreader': spreader,
+    'labour': labour,
+    'lastPiece': lastPiece,
+    'extraTurn': extraTurn,
+    'exposed': exposed,
+    'foresight': foresight,
+    'casualPower': casualPower,
   };
 
   /// Reads weights written by [toJson]. Missing keys keep their defaults and
@@ -170,6 +207,12 @@ final class AiWeights {
       homeBlock: read('homeBlock', d.homeBlock),
       runner: read('runner', d.runner),
       spreader: read('spreader', d.spreader),
+      labour: read('labour', d.labour),
+      lastPiece: read('lastPiece', d.lastPiece),
+      extraTurn: read('extraTurn', d.extraTurn),
+      exposed: read('exposed', d.exposed),
+      foresight: read('foresight', d.foresight),
+      casualPower: read('casualPower', d.casualPower),
     );
   }
 
@@ -217,11 +260,29 @@ abstract final class AiPlayer {
     // At its hardest it plans the whole hand, judging the board it leaves.
     if (state.rules.hardcoreAi) return plan(state, rng, weights: weights);
 
-    final candidates = rank(state, weights: weights);
-    if (candidates.isEmpty) return null;
+    return pickCasually(rank(state, weights: weights), rng, weights: weights);
+  }
 
+  /// One of [candidates], best first as [rank] gives them: better ones more
+  /// often, but any of them sometimes ([AiWeights.casualFloor],
+  /// [AiWeights.casualPower]). Null if there are none.
+  static LegalMove? pickCasually(
+    List<ScoredMove> candidates,
+    LudoRng rng, {
+    AiWeights weights = const AiWeights(),
+  }) {
+    if (candidates.isEmpty) return null;
     final lowest = candidates.last.score;
-    final shares = [for (final c in candidates) c.score - lowest + weights.casualFloor];
+    int share(ScoredMove c) {
+      final lead = c.score - lowest + weights.casualFloor;
+      return switch (weights.casualPower) {
+        <= 1 => lead,
+        2 => lead * lead,
+        _ => lead * lead * lead,
+      };
+    }
+
+    final shares = [for (final c in candidates) share(c)];
     var pick = rng.nextInt(shares.fold(0, (a, b) => a + b));
     for (var i = 0; i < candidates.length; i++) {
       pick -= shares[i];
@@ -234,7 +295,7 @@ abstract final class AiPlayer {
   /// the order [legalMoves] produced them in.
   static List<ScoredMove> rank(GameState state, {AiWeights weights = const AiWeights()}) {
     final personality = state.current.effectivePersonality(state.rules);
-    final options = _filter(Engine.currentMoves(state), personality, state.rules.hardcoreAi);
+    final options = _filter(Engine.currentMoves(state), personality);
     final target = _leader(state);
     final scored = [
       for (final m in options) ScoredMove(m, score(state, m, personality, target, weights)),
@@ -252,26 +313,15 @@ abstract final class AiPlayer {
     return scored;
   }
 
-  static List<LegalMove> _filter(List<LegalMove> moves, Personality personality, bool hardcore) {
-    switch (personality) {
-      case Personality.pacifist:
-        // Only kicks it can't avoid: an opponent sitting on its start cell.
-        return [
+  /// A pacifist only makes kicks it can't avoid: an opponent sitting on its
+  /// start cell. Everyone else weighs kicks against their other moves.
+  static List<LegalMove> _filter(List<LegalMove> moves, Personality personality) =>
+      personality != Personality.pacifist
+      ? moves
+      : [
           for (final m in moves)
             if (!m.isCapture || m.kind == MoveKind.leaveBase) m,
         ];
-      case Personality.averageJoe:
-        // No filter: it weighs kicks against progress like any other move.
-        return moves;
-      case Personality.vicious:
-        if (!hardcore) return moves;
-        final kicks = [
-          for (final m in moves)
-            if (m.isCapture) m,
-        ];
-        return kicks.isEmpty ? moves : kicks;
-    }
-  }
 
   /// The opponent furthest ahead, who non-pacifists like to knock back.
   static int? _leader(GameState state) {
@@ -293,6 +343,35 @@ abstract final class AiPlayer {
   /// (usually whoever is winning), or null. Used by [rank]; public so moves
   /// can be explained or tested.
   static int score(
+    GameState state,
+    LegalMove m,
+    Personality personality,
+    int? target,
+    AiWeights w,
+  ) {
+    final seat = state.current;
+    final rules = state.rules;
+    var s = _gain(state, m, personality, target, w);
+
+    final field = _Field(state);
+    final ring = BoardGeometry.ringIndex(seat.colour, m.to);
+    if (_joinsOwn(state, m.piece, m.to)) {
+      if (ring != null) s += w.wall;
+    } else {
+      s -= w.danger * field.threats(state.actor, m.to);
+    }
+    if (m.from != Progress.base && !_joinsOwn(state, m.piece, m.from)) {
+      s += w.escape * field.threats(state.actor, m.from);
+    }
+
+    if (rules.safeSquares && ring != null && BoardGeometry.isSafeRing(ring)) {
+      s += w.safeSquare;
+    }
+    return s;
+  }
+
+  /// What [m] gains there and then, whatever the danger where it lands.
+  static int _gain(
     GameState state,
     LegalMove m,
     Personality personality,
@@ -324,18 +403,17 @@ abstract final class AiPlayer {
       }
     }
 
-    final ring = BoardGeometry.ringIndex(seat.colour, m.to);
-    if (ring != null && _joinsOwn(state, m.piece, m.to)) {
-      s += w.wall;
-    } else {
-      s -= w.danger * threats(state, m.to);
+    if (rules.labourers && personality != Personality.pacifist) {
+      for (final v in {for (final c in m.captures) c.seat}) {
+        final kicked = m.captures.where((c) => c.seat == v).length;
+        final out = state.seats[v].pieces.where(Progress.isInPlay).length;
+        if (kicked == out && !state.labour.containsKey(v)) s += w.labour;
+      }
     }
-    if (m.from != Progress.base && !_joinsOwn(state, m.piece, m.from)) {
-      s += w.escape * threats(state, m.from);
-    }
-
-    if (rules.safeSquares && ring != null && BoardGeometry.isSafeRing(ring)) {
-      s += w.safeSquare;
+    // A labourer's roll never earns another.
+    if (state.mover == null &&
+        ((rules.extraTurnOnCapture && m.isCapture) || (rules.extraTurnOnHome && m.reachesHome))) {
+      s += w.extraTurn;
     }
     return s;
   }
@@ -352,46 +430,17 @@ abstract final class AiPlayer {
   }
 
   /// Opponent pieces that could capture the current seat's piece standing at
-  /// [progress] on their next roll.
-  static int threats(GameState state, int progress) => _threatsTo(state, state.actor, progress);
-
-  static int _threatsTo(GameState state, int seat, int progress) {
-    final me = state.seats[seat];
-    final ring = BoardGeometry.ringIndex(me.colour, progress);
-    if (ring == null) return 0;
-    final rules = state.rules;
-    if (rules.safeSquares && BoardGeometry.isSafeRing(ring)) return 0;
-
-    const len = BoardGeometry.ringLength;
-    var count = 0;
-    for (var s = 0; s < state.seats.length; s++) {
-      if (s == seat) continue;
-      final enemy = state.seats[s];
-      for (final p in enemy.pieces) {
-        if (p == Progress.base) {
-          if (ring == BoardGeometry.startRing(enemy.colour)) count++;
-          continue;
-        }
-        final theirs = BoardGeometry.ringIndex(enemy.colour, p);
-        if (theirs == null) continue;
-        final ahead = (ring - theirs + len) % len;
-        if (ahead >= 1 && ahead <= 6 && p + ahead <= Progress.lastRing) {
-          count++;
-          continue;
-        }
-        final behind = (theirs - ring + len) % len;
-        if (rules.backwardCaptures && behind >= 1 && behind <= 6) count++;
-      }
-    }
-    return count;
-  }
+  /// [progress] on their next roll, by whatever kicks the rules allow. Walls
+  /// in their way count.
+  static int threats(GameState state, int progress) => _Field(state).threats(state.actor, progress);
 
   /// The move that starts the best plan for every roll in hand, or null to
-  /// pass. A plan is worth what [score] gives each of its moves, as the board
-  /// stands when it's played, plus how much better it leaves the things
-  /// [score] can't see ([shape]): walls holding opponents up, a far-along
-  /// piece left exposed, and a player's style. Between equal plans it moves the
-  /// piece furthest along. [rng] isn't used; it's there for the API.
+  /// pass. A plan is worth what each of its moves gains, scored as [score]
+  /// does, plus how much better it leaves the board: which pieces are in
+  /// danger, walled or safe once it's all played (squares only passed through
+  /// between rolls don't count), and [shape]. The best few are then judged by
+  /// what opponents could do next ([AiWeights.foresight]). Between equal plans
+  /// it moves the piece furthest along. [rng] isn't used; it's there for the API.
   ///
   /// [personality] defaults to the seat's own and [target] to the leader.
   /// [allow], if given, rules moves out at every step of a plan.
@@ -406,34 +455,50 @@ abstract final class AiPlayer {
     final seat = state.actor;
     final mood = personality ?? state.current.effectivePersonality(state.rules);
     final aim = target ?? _leader(state);
-    List<LegalMove> options(GameState s) => [
-      for (final m in _filter(Engine.currentMoves(s), mood, s.rules.hardcoreAi))
+    List<LegalMove> options(GameState s) => _filter([
+      for (final m in Engine.currentMoves(s))
         if (allow == null || allow(m)) m,
-    ];
-    final before = shape(state, seat, weights);
+    ], mood);
+    int worth(GameState s) => shape(s, seat, weights) + _standing(s, seat, weights);
+    final before = worth(state);
 
     var budget = _planBudget;
-    int line(GameState s, int depth) {
+    (int, GameState) line(GameState s, int depth) {
+      // An extra roll is already in the score; plan on with the rolls kept.
+      if (s.phase == Phase.roll && s.turn == state.turn && s.bank.isNotEmpty) {
+        s = s.copyWith(
+          phase: Phase.move,
+          die: () => s.bank.last,
+          bank: s.bank.sublist(0, s.bank.length - 1),
+        );
+      }
       if (depth == 0 || s.phase != Phase.move || s.actor != seat || s.turn != state.turn) {
-        return shape(s, seat, weights) - before;
+        return (worth(s) - before, s);
       }
       final moves = options(s);
-      if (moves.isEmpty || budget <= 0) return shape(s, seat, weights) - before;
-      int? best;
+      if (moves.isEmpty || budget <= 0) return (worth(s) - before, s);
+      (int, GameState)? best;
       for (final m in moves) {
         budget--;
-        final v = score(s, m, mood, aim, weights) + line(_play(s, seat, m), depth - 1);
-        if (best == null || v > best) best = v;
+        final (rest, end) = line(_play(s, seat, m), depth - 1);
+        final v = _gain(s, m, mood, aim, weights) + rest;
+        if (best == null || v > best.$1) best = (v, end);
       }
       return best!;
     }
 
     final first = options(state);
     if (first.isEmpty) return null;
+    if (first.length == 1) return first.single;
+    final lines = [for (final m in first) line(_play(state, seat, m), _planDepth - 1)];
     final scores = [
-      for (final m in first)
-        score(state, m, mood, aim, weights) + line(_play(state, seat, m), _planDepth - 1),
+      for (final (i, m) in first.indexed) _gain(state, m, mood, aim, weights) + lines[i].$1,
     ];
+    if (weights.foresight != 0) {
+      for (var i = 0; i < scores.length; i++) {
+        scores[i] -= _expectedLoss(lines[i].$2, seat) * weights.foresight ~/ 60;
+      }
+    }
     // Between equal plans, the one that moves the piece furthest along:
     // pushing a leader on wins far more games than a coin toss does.
     var pick = 0;
@@ -482,6 +547,61 @@ abstract final class AiPlayer {
     const _NoDice(),
   ).state;
 
+  /// Where [seat]'s pieces stand in [state]: walled, safe or in danger, by the
+  /// same weights as [score].
+  static int _standing(GameState state, int seat, AiWeights w) {
+    final me = state.seats[seat];
+    final field = _Field(state);
+    var s = 0;
+    final cells = <int>{};
+    for (final p in me.pieces) {
+      if (!Progress.isInPlay(p)) continue;
+      final cell = BoardGeometry.cellOf(me.colour, p);
+      final ring = BoardGeometry.ringIndex(me.colour, p);
+      if (!cells.add(cell) && ring != null) s += w.wall;
+      if (w.exposed != 0) s -= w.exposed * field.threats(seat, p);
+      if (state.rules.safeSquares && ring != null && BoardGeometry.isSafeRing(ring)) {
+        s += w.safeSquare;
+      }
+    }
+    return s;
+  }
+
+  /// Steps [seat] stands to lose to each opponent's next roll, if they play
+  /// their worst: the sum over every opponent and every value of the die, so
+  /// six times the expected loss.
+  static int _expectedLoss(GameState state, int seat) {
+    final me = state.seats[seat];
+    final out = me.pieces.where(Progress.isInPlay).length;
+    final field = _Field(state);
+    var total = 0;
+    for (var o = 0; o < state.seats.length; o++) {
+      if (o == seat || state.seats[o].hasFinished || state.labour.containsKey(o)) continue;
+      // Most can't kick anything: no need to play their rolls out. Threats
+      // leave out raiders.
+      if (!state.seats[o].pieces.any(Progress.isRaid) &&
+          !me.pieces.any((p) => field.threats(seat, p, from: o) > 0)) {
+        continue;
+      }
+      final theirs = state.copyWith(turn: o, mover: () => null);
+      for (var roll = 1; roll <= 6; roll++) {
+        var worst = 0;
+        for (final m in legalMoves(theirs, roll)) {
+          var loss = 0, lost = 0;
+          for (final v in m.captures) {
+            if (v.seat != seat) continue;
+            lost++;
+            loss += Progress.effective(me.pieces[v.piece]) + 1;
+          }
+          if (state.rules.labourers && lost > 0 && lost == out) loss += 15;
+          if (loss > worst) worst = loss;
+        }
+        total += worst;
+      }
+    }
+    return total;
+  }
+
   /// What [seat]'s board in [state] is worth beyond what [score] counts move
   /// by move: walls that hold opponents up ([AiWeights.block],
   /// [AiWeights.homeBlock]), the extra risk to pieces far along
@@ -491,6 +611,7 @@ abstract final class AiPlayer {
     final me = state.seats[seat];
     final rules = state.rules;
     var s = 0;
+    final field = _Field(state);
     var out = 0;
     int? lead;
     final cells = <int, int>{};
@@ -506,10 +627,18 @@ abstract final class AiPlayer {
     }
     s += out * w.spreader + (lead ?? 0) * w.runner;
 
+    // Working out threats is most of the cost, so only if they'd count.
+    final guarded = w.risk != 0 || (rules.labourers && out == 1 && w.lastPiece != 0);
     final walls = <int>{};
     for (final p in me.pieces) {
       final ring = BoardGeometry.ringIndex(me.colour, p);
-      if (ring == null) continue;
+      if (ring == null) {
+        if (!guarded || !Progress.isInPlay(p)) continue;
+        final threats = field.threats(seat, p);
+        s -= threats * 6 * (Progress.effective(p) + 1) * w.risk ~/ 60;
+        if (rules.labourers && out == 1) s -= threats * w.lastPiece;
+        continue;
+      }
       final walled = rules.stacking && (cells[BoardGeometry.cellOf(me.colour, p)] ?? 0) > 1;
       if (walled) {
         walls.add(ring);
@@ -517,10 +646,10 @@ abstract final class AiPlayer {
       }
       final far = rules.bankSixes ? _farThreats(state, seat, p) : 0;
       s -= far * w.farDanger;
-      if (w.risk != 0) {
-        final odds = _threatsTo(state, seat, p) * 6 + far;
-        s -= odds * (Progress.effective(p) + 1) * w.risk ~/ 60;
-      }
+      if (!guarded) continue;
+      final threats = field.threats(seat, p);
+      s -= (threats * 6 + far) * (Progress.effective(p) + 1) * w.risk ~/ 60;
+      if (rules.labourers && out == 1) s -= threats * w.lastPiece;
     }
 
     if (rules.exactRollHome && w.options != 0) {
@@ -560,6 +689,121 @@ abstract final class AiPlayer {
       }
     }
     return s;
+  }
+}
+
+/// The board by cell, for working out who could kick what.
+final class _Field {
+  final GameState state;
+
+  /// Per cell, a bit for each seat with a piece there, and with two or more.
+  final _here = List<int>.filled(BoardGeometry.cellCount, 0);
+  final _walls = List<int>.filled(BoardGeometry.cellCount, 0);
+
+  _Field(this.state) {
+    for (var s = 0; s < state.seats.length; s++) {
+      final seat = state.seats[s];
+      for (final p in seat.pieces) {
+        if (!Progress.isInPlay(p)) continue;
+        final cell = BoardGeometry.cellOf(seat.colour, p);
+        if (_here[cell] & 1 << s != 0) _walls[cell] |= 1 << s;
+        _here[cell] |= 1 << s;
+      }
+    }
+  }
+
+  /// Whether somebody's wall on [cell] stops [seat].
+  bool _stops(int seat, int cell) => state.rules.stacking && _walls[cell] & ~(1 << seat) != 0;
+
+  /// Opponent pieces that could kick [seat]'s piece at [progress] with one
+  /// roll, or only those of the seat [from].
+  int threats(int seat, int progress, {int? from}) {
+    if (!Progress.isInPlay(progress)) return 0;
+    final rules = state.rules;
+    final colour = state.seats[seat].colour;
+    final cell = BoardGeometry.cellOf(colour, progress);
+    final ring = BoardGeometry.ringIndex(colour, progress);
+    if (ring == null) return rules.homeKicks ? _inColumn(seat, progress, cell, from) : 0;
+    if (rules.safeSquares && BoardGeometry.isSafeRing(ring)) return 0;
+
+    // The cell a side kick comes from, unless something stands between.
+    int? across;
+    if (rules.sideKicks) {
+      if (BoardGeometry.across(cell) case (final other, final between) when _here[between] == 0) {
+        across = BoardGeometry.ring.indexOf(other);
+      }
+    }
+    var count = 0;
+    for (var e = 0; e < state.seats.length; e++) {
+      if (e == seat || (from != null && e != from) || _stops(e, cell)) continue;
+      final enemy = state.seats[e];
+      final side = across != null && _slides(enemy.colour, across) ? across : null;
+      for (final p in enemy.pieces) {
+        if (_reaches(e, enemy.colour, p, ring) ||
+            (side != null && _reaches(e, enemy.colour, p, side))) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  /// Whether a [colour] piece landing on [ring] may slide across from there.
+  static bool _slides(int colour, int ring) {
+    const len = BoardGeometry.ringLength;
+    final at = (ring - BoardGeometry.startRing(colour) + len) % len;
+    return BoardGeometry.slideAcross(colour, at > Progress.lastRing ? at - len : at) != null;
+  }
+
+  /// Whether [seat]'s piece at [p] can land on [ring] with one roll.
+  bool _reaches(int seat, int colour, int p, int ring) {
+    const len = BoardGeometry.ringLength;
+    if (p == Progress.base) {
+      return ring == BoardGeometry.startRing(colour) && !_stops(seat, BoardGeometry.ring[ring]);
+    }
+    final from = BoardGeometry.ringIndex(colour, p);
+    if (from == null) return false;
+    bool clear(int steps, int way) {
+      for (var i = 1; i <= steps; i++) {
+        if (_stops(seat, BoardGeometry.ring[(from + i * way + len) % len])) return false;
+      }
+      return true;
+    }
+
+    final ahead = (ring - from + len) % len;
+    if (ahead >= 1 && ahead <= 6 && p + ahead <= Progress.lastRing && clear(ahead, 1)) return true;
+    final behind = (from - ring + len) % len;
+    return state.rules.backwardCaptures && behind >= 1 && behind <= 6 && clear(behind, -1);
+  }
+
+  /// [threats] to a piece in a home column, its own or one it's raiding.
+  int _inColumn(int seat, int progress, int cell, int? from) {
+    final colour = state.seats[seat].colour;
+    final raid = Progress.isRaid(progress);
+    final lane = raid ? BoardGeometry.raidLane(colour, progress) : colour;
+    final depth = raid ? Progress.raidDepth(progress) : progress - Progress.lastRing;
+    var count = 0;
+    for (var e = 0; e < state.seats.length; e++) {
+      if (e == seat || (from != null && e != from) || _stops(e, cell)) continue;
+      final enemy = state.seats[e];
+      for (final p in enemy.pieces) {
+        if (!Progress.isInPlay(p) || Progress.isRaid(p)) continue;
+        final int to, steps;
+        if (enemy.colour == lane) {
+          to = Progress.lastRing + depth;
+          steps = to - p;
+        } else {
+          if (!Progress.isOnRing(p)) continue;
+          final entry = BoardGeometry.entryAhead(enemy.colour, lane, p);
+          if (entry == null) continue;
+          to = Progress.raid(entry, depth);
+          steps = entry - p + depth;
+        }
+        if (steps < 1 || steps > 6) continue;
+        if (!BoardGeometry.hops(enemy.colour, p, to).any((c) => _stops(e, c))) count++;
+      }
+    }
+    return count;
   }
 }
 

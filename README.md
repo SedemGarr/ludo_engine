@@ -91,7 +91,7 @@ The board is the classic 15 × 15 cross, with four colours, 0 to 3, starting 13 
 | `extraTurnOnCapture` | off | Capturing earns another roll |
 | `extraTurnOnHome` | off | Bringing a piece home earns another roll |
 | `bankSixes` | on | A six is kept and rolled again before moving; the rolls are then spent in any order, on any pieces. A piece that kicks can't spend the rest on itself |
-| `sideKicks` | off | Landing on a square also kicks an opponent straight across the arm |
+| `sideKicks` | off | Landing on a square also kicks an opponent straight across the arm, and slides there. If the slide goes backwards, stopping short of it is offered too |
 | `homeKicks` | off | Pieces can be kicked in their home column |
 | `labourers` | off | Kick a player's last piece in play and their rolls are yours until they throw a six |
 | `adaptiveAi` | on | Computer players' personalities shift with how the game treats them |
@@ -108,13 +108,13 @@ Each computer seat has a `Personality`:
 
 - **Pacifist** never captures, except when bringing a piece out lands on someone (a move it can't avoid).
 - **Average Joe** weighs captures like any other move and takes them when they pay.
-- **Vicious** values captures far more, especially of whoever is winning. With `hardcoreAi` it captures whenever it can.
+- **Vicious** values captures far more, especially of whoever is winning.
 
 With `adaptiveAi`, every seat has a reputation: capturing lowers it and passing up a capture raises it, and a computer player's personality follows its own reputation. A peaceful player that keeps getting kicked turns vicious.
 
 `AiPlayer.rank(state)` scores every legal move. The score adds up `AiWeights`: progress, leaving base, reaching home, capturing (by personality), danger where a piece lands, escaping a threat, and more. All are integers, and `AiWeights.fromJson` lets you tune them without a release (Six-Me-Ludo reads them from Remote Config). Without `hardcoreAi`, the computer picks with a weighted chance rather than always taking the top move, so it plays like a person.
 
-`AiPlayer.plan(state, rng)` plays the whole hand: it tries every order and piece for the rolls in hand, scores each move as `rank` does, adds what single moves can't see (`AiPlayer.shape`: walls holding opponents up, a wall across their way home, risk to pieces far along weighted by the odds of being reached, and die values left usable in the endgame) and plays the first move of the best plan. `hardcoreAi` players use it. The `runner` and `spreader` weights give a player a style, and `allow` keeps moves out of every step. `dart run tool/plan_check.dart` and `tool/plan_tune4.dart` measure it against the one-move AI.
+`AiPlayer.plan(state, rng)` plays the whole hand: it tries every order and piece for the rolls in hand, scores what each move gains, adds how the board is left (`AiPlayer.shape`: walls holding opponents up, a wall across their way home, and die values left usable in the endgame), takes off what opponents' next rolls could cost it (`foresight`) and plays the first move of the best plan. `hardcoreAi` players use it. The `runner` and `spreader` weights give a player a style, and `allow` keeps moves out of every step. `dart run tool/plan_check.dart` and `tool/plan_tune4.dart` measure it against the one-move AI, and `tool/arena.dart` one set of weights against another.
 
 When a player leaves an online game, `Engine.aiTakeover(state, seat)` hands their seat to the computer.
 

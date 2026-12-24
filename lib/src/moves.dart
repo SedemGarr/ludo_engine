@@ -143,6 +143,8 @@ List<LegalMove> legalMoves(GameState state, int roll) {
   final occupants = _occupants(state);
   final walls = _walls(state, occupants, seatIndex);
   final moves = <LegalMove>[];
+  // Stopping where the roll lands instead of a side kick that slides back.
+  final declined = <LegalMove>[];
 
   List<PieceRef> opponentsOn(int cell) => [
     for (final ref in occupants[cell] ?? const <PieceRef>[])
@@ -217,6 +219,24 @@ List<LegalMove> legalMoves(GameState state, int roll) {
         sideKicks: result.side,
       ),
     );
+    // Sliding across the arm can lose ground, so then it's the player's choice.
+    if (result.side.isEmpty || result.to >= to) return;
+    final direct = [
+      for (final ref in result.all)
+        if (!result.side.contains(ref)) ref,
+    ];
+    if (onlyToKick && direct.isEmpty) return;
+    declined.add(
+      LegalMove(
+        roll: roll,
+        piece: piece,
+        from: from,
+        to: to,
+        landing: walkedTo ?? to,
+        kind: kind,
+        captures: direct,
+      ),
+    );
   }
 
   for (var p = 0; p < seat.pieces.length; p++) {
@@ -274,5 +294,11 @@ List<LegalMove> legalMoves(GameState state, int roll) {
       }
     }
   }
-  return moves;
+  // A move is known by its piece, roll and [LegalMove.to], so a real one that
+  // ends on the same cell stands for both.
+  return [
+    ...moves,
+    for (final d in declined)
+      if (!moves.any((m) => m.piece == d.piece && m.to == d.to)) d,
+  ];
 }

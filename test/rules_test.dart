@@ -319,7 +319,7 @@ void main() {
         ], rules: const RuleSet(startAssist: false, sideKicks: true)),
         2,
       );
-      expect(roll2([47, b, b, b]).single.sideKicks, hasLength(1));
+      expect(roll2([47, b, b, b]).first.sideKicks, hasLength(1));
       final past = roll2([47, 47, b, b]).single;
       expect(past.captures, isEmpty);
       expect(past.to, 14, reason: 'it lands as usual, and stays on its side');
@@ -533,7 +533,7 @@ void main() {
         expect(Engine.currentMoves(s).single.piece, 0);
       });
 
-      test('coming out of base onto a kick, moves on', () {
+      test('coming out of base onto a kick, sits out the rest too', () {
         final s = rollAll(
           position([
             human(0, pieces: [b, b, b, b]),
@@ -543,8 +543,24 @@ void main() {
         );
         final out = Engine.apply(s, const MoveAction(0, piece: 0, to: 0, roll: 6), rolls([]));
         expect(out.events.whereType<Captured>(), hasLength(1));
+        expect(out.events.whereType<NoMoves>(), hasLength(1), reason: 'the 3 is lost');
+        expect(out.state.turn, 1);
         expect(out.state.benched, isEmpty);
-        expect(Engine.currentMoves(out.state).map((m) => (m.piece, m.to)), [(0, 3)]);
+      });
+
+      test('coming out of base onto a kick, leaves the rest to other pieces', () {
+        final s = rollAll(
+          position([
+            human(0, pieces: [b, 20, b, b]),
+            human(1, pieces: [39, b, b, b]),
+          ]),
+          [6, 3],
+        );
+        final out = Engine.apply(s, const MoveAction(0, piece: 0, to: 0, roll: 6), rolls([]));
+        expect(out.state.benched, {
+          0: [3],
+        });
+        expect(Engine.currentMoves(out.state).map((m) => (m.piece, m.to)), [(1, 23)]);
       });
 
       test('stays benched through JSON', () {

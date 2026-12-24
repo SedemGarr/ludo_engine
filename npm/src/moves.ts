@@ -92,6 +92,8 @@ export function legalMoves(state: GameState, roll: number): LegalMove[] {
   const byCell = occupants(state);
   const walls = wallCells(state, byCell, seatIndex);
   const moves: LegalMove[] = [];
+  // Stopping where the roll lands instead of a side kick that slides back.
+  const declined: LegalMove[] = [];
 
   const opponentsOn = (cell: number): PieceRef[] => (byCell.get(cell) ?? []).filter((r) => r.seat !== seatIndex);
 
@@ -151,6 +153,11 @@ export function legalMoves(state: GameState, roll: number): LegalMove[] {
       captures: result.all,
       sideKicks: result.side,
     });
+    // Sliding across the arm can lose ground, so then it's the player's choice.
+    if (result.side.length === 0 || result.to >= to) return;
+    const direct = result.all.filter((r) => !result.side.includes(r));
+    if (onlyToKick && direct.length === 0) return;
+    declined.push({ roll, piece, from, to, landing: walkedTo, kind, captures: direct, sideKicks: [] });
   };
 
   for (let p = 0; p < seat.pieces.length; p++) {
@@ -191,5 +198,7 @@ export function legalMoves(state: GameState, roll: number): LegalMove[] {
       }
     }
   }
-  return moves;
+  // A move is known by its piece, roll and `to`, so a real one that ends on
+  // the same cell stands for both.
+  return [...moves, ...declined.filter((d) => !moves.some((m) => m.piece === d.piece && m.to === d.to))];
 }

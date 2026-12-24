@@ -78,7 +78,7 @@ Pass the ones you want to `newGame`. The rest are as in `DEFAULT_RULES`, the com
 | `extraTurnOnCapture` | off | Capturing earns another roll |
 | `extraTurnOnHome` | off | Bringing a piece home earns another roll |
 | `bankSixes` | on | A six is kept and rolled again before moving; the rolls are then spent in any order, on any pieces |
-| `sideKicks` | off | Landing on a square also kicks an opponent straight across the arm |
+| `sideKicks` | off | Landing on a square also kicks an opponent straight across the arm, and slides there. If the slide goes backwards, stopping short of it is offered too |
 | `homeKicks` | off | Pieces can be kicked in their home column |
 | `labourers` | off | Kick a player's last piece in play and their rolls are yours until they throw a six |
 | `adaptiveAi` | on | Computer players' personalities shift with how the game treats them |

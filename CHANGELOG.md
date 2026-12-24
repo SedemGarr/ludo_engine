@@ -1,3 +1,14 @@
+## 0.7.0
+
+- **Change:** a side kick that would slide the piece backwards is now a choice. `legalMoves` also offers the same move without the slide: it stops at `LegalMove.landing` and kicks only what stands there. Side kicks that gain ground are unchanged.
+- **Change:** a piece that kicks on its way out of base is benched like any other kicker (0.6.0 let it move on): the other rolls in hand go to other pieces.
+- **Change:** the computer understands the house rules it plays by. `AiPlayer.threats` counts side kicks, home kicks and walls in the way; `AiWeights.labour` values making a labourer of someone, `lastPiece` guards your own last piece, and `extraTurn` values a move that earns another roll.
+- **Change:** `AiPlayer.plan` judges where the whole hand leaves the board, not squares only passed through, and plays out every opponent's next roll (`AiWeights.foresight`). One such player against three of 0.6's wins 28.0% of games by Ghana rules and 29.6% by the usual ones (2500 games each, an even share is 25%). `risk` is now off by default; `exposed` is for a cautious style.
+- **Change:** a vicious player with `hardcoreAi` weighs its kicks rather than always taking one.
+- **Change:** the casual pick leans more to the better moves (`AiWeights.casualPower`, 2; 1 is as before). One against three of 0.6's wins 34% by Ghana rules. `AiPlayer.pickCasually` is public.
+- `tool/arena.dart` plays one set of weights against another on every core.
+- Fixtures regenerated.
+
 ## 0.6.0
 
 - **New:** `AiPlayer.plan` plays the whole hand. It tries every order and piece for the rolls in hand and plays the first move of the best plan, so it holds a kick back for its last roll rather than lose a roll to it. Each move is scored as `AiPlayer.score` scores it, and the plan adds what that can't see (`AiPlayer.shape`): walls that hold opponents up, a wall across an opponent's way home, and the extra risk to a piece far along. Between equal plans it moves the piece furthest along. `personality`, `target` and `allow` let a caller give it its own style.

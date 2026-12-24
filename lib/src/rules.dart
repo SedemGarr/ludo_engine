@@ -40,7 +40,8 @@ final class RuleSet {
 
   /// Ghanaian rule: landing on a cell kicks an opponent standing straight
   /// across the arm, in the lane running the other way, unless a piece
-  /// stands on the cell between them.
+  /// stands on the cell between them. The kicker slides onto their cell; if
+  /// that takes it backwards, it may stay where it landed and not kick.
   final bool sideKicks;
 
   /// Ghanaian rule: a piece isn't safe in its home stretch. A roll that

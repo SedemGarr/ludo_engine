@@ -42,7 +42,7 @@ void main() {
     expect(AiPlayer.chooseMove(s, SeededRng(1))!.kind, MoveKind.leaveBase);
   });
 
-  test('hardcore vicious always kicks when it can', () {
+  test('hardcore vicious would rather kick than walk on', () {
     final s = position(
       [
         bot(0, personality: Personality.vicious, pieces: [4, 49, b, b]),
@@ -138,6 +138,76 @@ void main() {
     expect(counts[0]!, greaterThan(counts[1]!));
   });
 
+  group('house rules', () {
+    const w = AiWeights();
+    int gain(GameState s, RuleSet rules) {
+      final with_ = s.copyWith(rules: rules);
+      final m = Engine.currentMoves(with_).firstWhere((m) => m.isCapture);
+      return AiPlayer.score(with_, m, Personality.averageJoe, null, w);
+    }
+
+    // Red at 4 kicks blue on red's ring 8.
+    GameState kick(List<int> blue) => position([
+      bot(0, pieces: [4, 30, b, b]),
+      human(1, pieces: blue),
+    ], die: 4);
+
+    test('making a labourer of someone is worth more', () {
+      const off = RuleSet(startAssist: false);
+      const on = RuleSet(startAssist: false, labourers: true);
+      expect(gain(kick([47, b, b, b]), on) - gain(kick([47, b, b, b]), off), w.labour);
+      expect(
+        gain(kick([47, 20, b, b]), on),
+        gain(kick([47, 20, b, b]), off),
+        reason: 'not the last',
+      );
+    });
+
+    test('so is a kick that earns another roll', () {
+      final s = kick([47, 20, b, b]);
+      expect(
+        gain(s, const RuleSet(extraTurnOnCapture: true)) - gain(s, const RuleSet()),
+        w.extraTurn,
+      );
+    });
+
+    test('threats are the pieces that really could kick, whatever the rules', () {
+      var seen = 0;
+      for (final rules in const [
+        RuleSet(adaptiveAi: false),
+        RuleSet(adaptiveAi: false, sideKicks: true, homeKicks: true, labourers: true),
+        RuleSet(adaptiveAi: false, sideKicks: true, homeKicks: true, safeSquares: true),
+      ]) {
+        for (var seed = 0; seed < 6; seed++) {
+          final rng = SeededRng(seed);
+          var s = Engine.newGame(rules: rules, seats: [for (var c = 0; c < 4; c++) bot(c)]);
+          while (!s.isOver) {
+            s = Engine.apply(s, AiPlayer.decide(s, rng), rng).state;
+            final me = s.actor;
+            for (final (i, p) in s.current.pieces.indexed) {
+              if (!Progress.isInPlay(p)) continue;
+              final kickers = <PieceRef>{};
+              for (var e = 0; e < 4; e++) {
+                if (e == me) continue;
+                final theirs = s.copyWith(turn: e, mover: () => null);
+                for (var roll = 1; roll <= 6; roll++) {
+                  for (final m in legalMoves(theirs, roll)) {
+                    // A raider on its way out is left out of the count.
+                    if (Progress.isRaid(m.from)) continue;
+                    if (m.captures.contains(PieceRef(me, i))) kickers.add(PieceRef(e, m.piece));
+                  }
+                }
+              }
+              expect(AiPlayer.threats(s, p), kickers.length, reason: 'seed $seed, piece at $p');
+              seen += kickers.length;
+            }
+          }
+        }
+      }
+      expect(seen, greaterThan(500));
+    });
+  });
+
   group('planning the whole hand', () {
     // Red's piece at 16; blue's on red's ring 18 (blue 5) and 24 (blue 11).
     GameState twoTargets() => position([
@@ -156,33 +226,37 @@ void main() {
       expect(AiPlayer.plan(after, SeededRng(1))!.to, 24, reason: 'and kicks with the 2');
     });
 
-    test('with one roll it plays what the one-move score likes best', () {
-      final rng = SeededRng(7);
-      var s = Engine.newGame(
-        rules: const RuleSet(adaptiveAi: false, bankSixes: false),
-        seats: [
-          Seat.ai(id: 'a', name: 'a', colour: 0, personality: Personality.averageJoe),
-          Seat.ai(id: 'b', name: 'b', colour: 2, personality: Personality.averageJoe),
+    test('danger only counts where the plan ends, not on squares passed through', () {
+      // Blue is two behind. Either roll alone leaves red's 14 in reach; both
+      // together take it to a safe square.
+      const rules = RuleSet(hardcoreAi: true, safeSquares: true, backwardCaptures: false);
+      final s = position([
+        bot(0, pieces: [14, 40, h, h]),
+        human(1, pieces: [-1, b, b, b]), // red's ring 12
+      ], rules: rules).copyWith(phase: Phase.move, bank: const [6], die: () => 1);
+      const w = AiWeights(exposed: 50, foresight: 0);
+      final m = AiPlayer.plan(s, SeededRng(1), weights: w)!;
+      expect(m.piece, 0);
+      final next = Engine.apply(
+        s,
+        MoveAction(0, piece: 0, to: m.to, roll: m.roll),
+        SeededRng(1),
+      ).state;
+      expect(AiPlayer.plan(next, SeededRng(1), weights: w)!.to, 21);
+    });
+
+    test('a no-mercy player gets a piece home rather than take a poor kick', () {
+      final s = position(
+        [
+          bot(0, personality: Personality.vicious, pieces: [52, 4, b, b]),
+          human(1, pieces: [47, b, b, b]),
         ],
+        die: 4,
+        rules: hard,
       );
-      var checked = 0;
-      while (!s.isOver) {
-        if (s.phase == Phase.move) {
-          final ranked = AiPlayer.rank(s);
-          // No style or blocking, so the one-move score is all there is.
-          final m = AiPlayer.plan(
-            s,
-            rng,
-            weights: const AiWeights(risk: 0, block: 0, homeBlock: 0),
-          );
-          if (ranked.length > 1 && ranked[0].score != ranked[1].score) {
-            expect((m!.piece, m.to), (ranked.first.move.piece, ranked.first.move.to));
-            checked++;
-          }
-        }
-        s = Engine.apply(s, AiPlayer.decide(s, rng), rng).state;
-      }
-      expect(checked, greaterThan(10));
+      const w = AiWeights(captureVicious: 1, target: 0, victimProgress: 0);
+      expect(AiPlayer.plan(s, SeededRng(1), weights: w)!.reachesHome, isTrue);
+      expect(AiPlayer.plan(s, SeededRng(1))!.isCapture, isTrue, reason: 'usually it kicks');
     });
 
     test('a wall just ahead of an opponent is worth more than one behind them', () {

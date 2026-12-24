@@ -237,9 +237,9 @@ function move(
   left.splice(left.indexOf(chosen.roll), 1);
   if (!labouring) {
     const benched = spendRoll(s.benched ?? {}, chosen.piece, chosen.roll);
-    // The kicker sits out the rest of the rolls in hand, unless it kicked on
-    // its way out of base: that piece may move on.
-    if (isCapture(chosen) && chosen.kind !== 'leaveBase' && left.length > 0) {
+    // The kicker sits out the rest of the rolls in hand, even one that
+    // kicked on its way out of base.
+    if (isCapture(chosen) && left.length > 0) {
       benched[String(chosen.piece)] = [...left];
     }
     if (Object.keys(benched).length > 0) s.benched = benched;

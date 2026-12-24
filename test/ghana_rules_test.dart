@@ -59,6 +59,40 @@ void main() {
       expect(BoardGeometry.cellOf(0, move.to), 124);
     });
 
+    // Colour 0 at 14 rolls 2 to 16, cell 124. Across is cell 94 (ring 6),
+    // ten cells back, where colour 1 stands at progress 45.
+    GameState backwards({int landing = b, int? die}) => position(
+      [
+        human(0, pieces: [14, b, b, b]),
+        human(1, pieces: [45, landing, b, b]),
+      ],
+      rules: rules,
+      die: die,
+    );
+
+    test('one that would slide backwards can be declined', () {
+      final moves = legalMoves(backwards(), 2);
+      expect(moves.map((m) => (m.to, m.isCapture)), [(6, true), (16, false)]);
+
+      final s = backwards(die: 2);
+      final kept = Engine.apply(s, const MoveAction(0, piece: 0, to: 16), rolls([]));
+      expect(kept.events.whereType<Captured>(), isEmpty);
+      expect(kept.state.seats[0].pieces[0], 16);
+      expect(kept.state.seats[1].pieces[0], 45);
+      expect(kept.events.whereType<Moved>().single.hops, hasLength(2), reason: 'no slide');
+      final kicked = Engine.apply(s, const MoveAction(0, piece: 0, to: 6), rolls([]));
+      expect(kicked.state.seats[0].pieces[0], 6);
+      expect(kicked.state.seats[1].pieces[0], b);
+    });
+
+    test('declining it still kicks whoever stands where the roll lands', () {
+      // Colour 1's second piece is on cell 124, its progress 3.
+      final moves = legalMoves(backwards(landing: 3), 2);
+      expect(moves.map((m) => (m.to, m.captures.length)), [(6, 2), (16, 1)]);
+      expect(moves.last.captures, [const PieceRef(1, 1)]);
+      expect(moves.last.sideKicks, isEmpty);
+    });
+
     test('a piece behind its start keeps its lap as it slides', () {
       // As above, but a whole lap back.
       final s = position([
