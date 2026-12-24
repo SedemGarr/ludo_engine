@@ -1,9 +1,9 @@
 # ludo_engine
 
-The rules and computer players of [Simple Ludo](https://play.google.com/store/apps/details?id=com.wayyyoutgames.six.me.ludo), as pure Dart. No Flutter, no Firebase, no dependencies: it runs in an app, on a server, in a test or on the command line.
+The rules and computer players of [Six-Me-Ludo](https://play.google.com/store/apps/details?id=com.wayyyoutgames.six.me.ludo), as pure Dart. No Flutter, no Firebase, no dependencies: it runs in an app, on a server, in a test or on the command line.
 
 - **Immutable and deterministic.** Give it a game state and an action; get back the next state and a list of events saying what happened. The same state, action and dice always give the same result.
-- **Fifteen house rules**, from safe squares and stacking to backward captures and catch-up sixes, plus Ghanaian side kicks, home kicks and labourers.
+- **Sixteen house rules**, from safe squares and stacking to backward captures and catch-up sixes, plus Ghanaian side kicks, home kicks and labourers.
 - **Computer players with personalities** (peaceful, average, vicious) that can shift with how the game treats them, scored with plain integers so you can tune them.
 - **Fair online play.** Every state carries a sequence number for rejecting stale actions, and everything turns into JSON and back.
 
@@ -112,7 +112,7 @@ Each computer seat has a `Personality`:
 
 With `adaptiveAi`, every seat has a reputation: capturing lowers it and passing up a capture raises it, and a computer player's personality follows its own reputation. A peaceful player that keeps getting kicked turns vicious.
 
-`AiPlayer.rank(state)` scores every legal move. The score adds up `AiWeights`: progress, leaving base, reaching home, capturing (by personality), danger where a piece lands, escaping a threat, and more. All are integers, and `AiWeights.fromJson` lets you tune them without a release (Simple Ludo reads them from Remote Config). Without `hardcoreAi`, the computer picks with a weighted chance rather than always taking the top move, so it plays like a person.
+`AiPlayer.rank(state)` scores every legal move. The score adds up `AiWeights`: progress, leaving base, reaching home, capturing (by personality), danger where a piece lands, escaping a threat, and more. All are integers, and `AiWeights.fromJson` lets you tune them without a release (Six-Me-Ludo reads them from Remote Config). Without `hardcoreAi`, the computer picks with a weighted chance rather than always taking the top move, so it plays like a person.
 
 `AiPlayer.plan(state, rng)` plays the whole hand: it tries every order and piece for the rolls in hand, scores each move as `rank` does, adds what single moves can't see (`AiPlayer.shape`: walls holding opponents up, a wall across their way home, risk to pieces far along weighted by the odds of being reached, and die values left usable in the endgame) and plays the first move of the best plan. `hardcoreAi` players use it. The `runner` and `spreader` weights give a player a style, and `allow` keeps moves out of every step. `dart run tool/plan_check.dart` and `tool/plan_tune4.dart` measure it against the one-move AI.
 
@@ -136,7 +136,7 @@ Play them back one after another to animate a turn. Every event has `toJson` and
 
 ## Tested against another engine
 
-`fixtures/` holds whole seeded games, recorded with their actions, events and final states. The tests replay them, and so do the npm package and Simple Ludo's TypeScript server engine, so they can never disagree about a rule. If you change the rules on purpose, regenerate them with `dart run tool/gen_fixtures.dart`, make the same change in `npm/src`, and run `npm test` in `npm/`.
+`fixtures/` holds whole seeded games, recorded with their actions, events and final states. The tests replay them, and so do the npm package and Six-Me-Ludo's TypeScript server engine, so they can never disagree about a rule. If you change the rules on purpose, regenerate them with `dart run tool/gen_fixtures.dart`, make the same change in `npm/src`, and run `npm test` in `npm/`.
 
 ## Licence
 

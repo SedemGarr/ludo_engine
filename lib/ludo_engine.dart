@@ -1,4 +1,4 @@
-/// Simple Ludo's rules and computer players, as pure Dart.
+/// Six-Me-Ludo's rules and computer players, as pure Dart.
 ///
 /// Feed [Engine.apply] a [GameState] and a [GameAction]; get back the next
 /// state and the [GameEvent]s that describe what happened.
