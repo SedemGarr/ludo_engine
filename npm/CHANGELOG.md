@@ -2,6 +2,12 @@
 
 Minor versions match the [ludo_engine](https://pub.dev/packages/ludo_engine) Dart package: 0.4.x of either plays by the same rules.
 
+## 0.8.0
+
+- **Change:** a wall stops its own player too. Their other pieces can land on it, to join it, but not pass it, forwards, backwards or in the home column. `RuleSet.wallsStopOwn`, **on by default**; it does nothing with `stacking` off. States saved before 0.8 carry on without it.
+- **Change:** the computer counts those walls when it judges who could kick a piece.
+- Fixtures regenerated, with an `own_walls_open` set for playing without the new rule.
+
 ## 0.7.0
 
 - As ludo_engine 0.7.0: a side kick that would slide the piece backwards can be declined, a piece that kicks on its way out of base is benched for the rest of the rolls in hand. The computer weighs labourers, extra rolls, side kicks, home kicks and walls; `plan` judges the board the whole hand leaves and plays out opponents' next rolls; the casual pick leans more to the better moves (`pickCasually`, `casualPower`).

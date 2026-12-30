@@ -12,6 +12,8 @@ export interface RuleSet {
   stacking: boolean;
   /** Reaching home needs the exact number. When off, overshooting lands home. */
   exactRollHome: boolean;
+  /** With stacking, a wall stops its own player's other pieces too: they may join it, but not pass it. */
+  wallsStopOwn: boolean;
   /** A piece may move backwards, but only to capture. */
   backwardCaptures: boolean;
   /** Each player's first roll is a six. */
@@ -43,6 +45,7 @@ export const DEFAULT_RULES: RuleSet = {
   safeSquares: false,
   threeSixesForfeit: false,
   stacking: true,
+  wallsStopOwn: true,
   exactRollHome: true,
   backwardCaptures: true,
   startAssist: true,
@@ -244,8 +247,8 @@ export function normalizeState(raw: unknown): GameState {
   }));
   const state: GameState = {
     v: json.v ?? 1,
-    // A game stored before sixes could be kept carries on without.
-    rules: { ...DEFAULT_RULES, bankSixes: false, ...(json.rules ?? {}) },
+    // A game stored before one of these rules carries on without it.
+    rules: { ...DEFAULT_RULES, bankSixes: false, wallsStopOwn: false, ...(json.rules ?? {}) },
     seats,
     turn: json.turn ?? 0,
     phase: json.phase ?? 'roll',

@@ -712,8 +712,12 @@ final class _Field {
     }
   }
 
-  /// Whether somebody's wall on [cell] stops [seat].
+  /// Whether somebody's wall on [cell] stops [seat] landing there.
   bool _stops(int seat, int cell) => state.rules.stacking && _walls[cell] & ~(1 << seat) != 0;
+
+  /// Whether a wall on [cell], its own included, stops [seat] going past.
+  bool _bars(int seat, int cell) =>
+      state.rules.stacking && (state.rules.wallsStopOwn ? _walls[cell] != 0 : _stops(seat, cell));
 
   /// Opponent pieces that could kick [seat]'s piece at [progress] with one
   /// roll, or only those of the seat [from].
@@ -765,7 +769,8 @@ final class _Field {
     if (from == null) return false;
     bool clear(int steps, int way) {
       for (var i = 1; i <= steps; i++) {
-        if (_stops(seat, BoardGeometry.ring[(from + i * way + len) % len])) return false;
+        final cell = BoardGeometry.ring[(from + i * way + len) % len];
+        if (i < steps ? _bars(seat, cell) : _stops(seat, cell)) return false;
       }
       return true;
     }
@@ -800,7 +805,9 @@ final class _Field {
           steps = entry - p + depth;
         }
         if (steps < 1 || steps > 6) continue;
-        if (!BoardGeometry.hops(enemy.colour, p, to).any((c) => _stops(e, c))) count++;
+        final path = BoardGeometry.hops(enemy.colour, p, to);
+        if (_stops(e, path.last) || path.take(path.length - 1).any((c) => _bars(e, c))) continue;
+        count++;
       }
     }
     return count;

@@ -71,16 +71,25 @@ function occupants(state: GameState): Map<number, PieceRef[]> {
   return byCell;
 }
 
-/** Cells where another player has two or more pieces: with stacking, nobody else may land on or pass them. */
-function wallCells(state: GameState, byCell: Map<number, PieceRef[]>, seatIndex: number): Set<number> {
-  const walls = new Set<number>();
-  if (!state.rules.stacking) return walls;
+/**
+ * Cells with walls, two or more pieces of a player, with stacking: `theirs`, which `seatIndex` may not
+ * land on or pass, and `own`, which its other pieces may land on but not pass, with wallsStopOwn.
+ */
+function wallCells(
+  state: GameState,
+  byCell: Map<number, PieceRef[]>,
+  seatIndex: number,
+): { theirs: Set<number>; own: Set<number> } {
+  const theirs = new Set<number>();
+  const own = new Set<number>();
+  if (!state.rules.stacking) return { theirs, own };
   for (const [cell, refs] of byCell) {
     for (let s = 0; s < state.seats.length; s++) {
-      if (s !== seatIndex && refs.filter((r) => r.seat === s).length > 1) walls.add(cell);
+      if (s === seatIndex && !state.rules.wallsStopOwn) continue;
+      if (refs.filter((r) => r.seat === s).length > 1) (s === seatIndex ? own : theirs).add(cell);
     }
   }
-  return walls;
+  return { theirs, own };
 }
 
 /** Every move the player to act may make with `roll`. For all the rolls in hand, see `currentMoves`. */
@@ -90,7 +99,7 @@ export function legalMoves(state: GameState, roll: number): LegalMove[] {
   const seat = state.seats[seatIndex];
   const colour = seat.colour;
   const byCell = occupants(state);
-  const walls = wallCells(state, byCell, seatIndex);
+  const { theirs: walls, own: ownWalls } = wallCells(state, byCell, seatIndex);
   const moves: LegalMove[] = [];
   // Stopping where the roll lands instead of a side kick that slides back.
   const declined: LegalMove[] = [];
@@ -140,7 +149,10 @@ export function legalMoves(state: GameState, roll: number): LegalMove[] {
     onlyToKick = false,
     walkedTo = to,
   ): void => {
-    if (walls.size > 0 && hops(colour, from, walkedTo, kind === 'backward').some((c) => walls.has(c))) return;
+    if (walls.size > 0 || ownWalls.size > 0) {
+      const path = hops(colour, from, walkedTo, kind === 'backward');
+      if (path.some((c) => walls.has(c)) || path.slice(0, -1).some((c) => ownWalls.has(c))) return;
+    }
     const result = landing(to, piece);
     if (result === null || (onlyToKick && result.all.length === 0)) return;
     moves.push({

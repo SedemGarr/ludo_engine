@@ -322,9 +322,15 @@ class Field {
     });
   }
 
-  /** Whether somebody's wall on `cell` stops `seat`. */
+  /** Whether somebody's wall on `cell` stops `seat` landing there. */
   private stops(seat: number, cell: number): boolean {
     return this.state.rules.stacking && ((this.walls.get(cell) ?? 0) & ~(1 << seat)) !== 0;
+  }
+
+  /** Whether a wall on `cell`, its own included, stops `seat` going past. */
+  private bars(seat: number, cell: number): boolean {
+    const { stacking, wallsStopOwn } = this.state.rules;
+    return stacking && (wallsStopOwn ? (this.walls.get(cell) ?? 0) !== 0 : this.stops(seat, cell));
   }
 
   /** Opponent pieces that could kick `seat`'s piece at `progress` with one roll, or only those of the seat `from`. */
@@ -363,7 +369,8 @@ class Field {
     if (from === null) return false;
     const clear = (steps: number, way: number): boolean => {
       for (let i = 1; i <= steps; i++) {
-        if (this.stops(seat, RING[(from + i * way + RING_LENGTH) % RING_LENGTH])) return false;
+        const cell = RING[(from + i * way + RING_LENGTH) % RING_LENGTH];
+        if (i < steps ? this.bars(seat, cell) : this.stops(seat, cell)) return false;
       }
       return true;
     };
@@ -397,7 +404,9 @@ class Field {
           steps = entry - p + depth;
         }
         if (steps < 1 || steps > 6) continue;
-        if (!hops(enemy.colour, p, to).some((c) => this.stops(e, c))) count++;
+        const path = hops(enemy.colour, p, to);
+        if (this.stops(e, path[path.length - 1]) || path.slice(0, -1).some((c) => this.bars(e, c))) continue;
+        count++;
       }
     });
     return count;

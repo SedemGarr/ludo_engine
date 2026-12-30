@@ -402,9 +402,10 @@ final class GameState {
 
   /// Reads a state written by [toJson].
   factory GameState.fromJson(Map<String, Object?> json) => GameState(
-    // A game saved before sixes could be kept carries on without.
+    // A game saved before one of these rules carries on without it.
     rules: RuleSet.fromJson({
       'bankSixes': false,
+      'wallsStopOwn': false,
       ...(json['rules'] as Map<Object?, Object?>).cast<String, Object?>(),
     }),
     seats: [

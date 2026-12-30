@@ -10,6 +10,10 @@ final class RuleSet {
   /// opponent may land on them, pass them or kick them from across the arm.
   final bool stacking;
 
+  /// With [stacking], a wall stops its own player's other pieces too: they may
+  /// land on it, to join it, but not pass it. Its own pieces move off freely.
+  final bool wallsStopOwn;
+
   /// Reaching home needs the exact number. When off, overshooting lands home.
   final bool exactRollHome;
 
@@ -63,6 +67,7 @@ final class RuleSet {
     this.safeSquares = false,
     this.threeSixesForfeit = false,
     this.stacking = true,
+    this.wallsStopOwn = true,
     this.exactRollHome = true,
     this.backwardCaptures = true,
     this.startAssist = true,
@@ -83,6 +88,7 @@ final class RuleSet {
     bool? safeSquares,
     bool? threeSixesForfeit,
     bool? stacking,
+    bool? wallsStopOwn,
     bool? exactRollHome,
     bool? backwardCaptures,
     bool? startAssist,
@@ -100,6 +106,7 @@ final class RuleSet {
     safeSquares: safeSquares ?? this.safeSquares,
     threeSixesForfeit: threeSixesForfeit ?? this.threeSixesForfeit,
     stacking: stacking ?? this.stacking,
+    wallsStopOwn: wallsStopOwn ?? this.wallsStopOwn,
     exactRollHome: exactRollHome ?? this.exactRollHome,
     backwardCaptures: backwardCaptures ?? this.backwardCaptures,
     startAssist: startAssist ?? this.startAssist,
@@ -120,6 +127,7 @@ final class RuleSet {
     'safeSquares': safeSquares,
     'threeSixesForfeit': threeSixesForfeit,
     'stacking': stacking,
+    'wallsStopOwn': wallsStopOwn,
     'exactRollHome': exactRollHome,
     'backwardCaptures': backwardCaptures,
     'startAssist': startAssist,
@@ -143,6 +151,7 @@ final class RuleSet {
       safeSquares: read('safeSquares', d.safeSquares),
       threeSixesForfeit: read('threeSixesForfeit', d.threeSixesForfeit),
       stacking: read('stacking', d.stacking),
+      wallsStopOwn: read('wallsStopOwn', d.wallsStopOwn),
       exactRollHome: read('exactRollHome', d.exactRollHome),
       backwardCaptures: read('backwardCaptures', d.backwardCaptures),
       startAssist: read('startAssist', d.startAssist),

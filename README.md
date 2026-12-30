@@ -3,7 +3,7 @@
 The rules and computer players of [Six-Me-Ludo](https://play.google.com/store/apps/details?id=com.wayyyoutgames.six.me.ludo), as pure Dart. No Flutter, no Firebase, no dependencies: it runs in an app, on a server, in a test or on the command line.
 
 - **Immutable and deterministic.** Give it a game state and an action; get back the next state and a list of events saying what happened. The same state, action and dice always give the same result.
-- **Sixteen house rules**, from safe squares and stacking to backward captures and catch-up sixes, plus Ghanaian side kicks, home kicks and labourers.
+- **Seventeen house rules**, from safe squares and stacking to backward captures and catch-up sixes, plus Ghanaian side kicks, home kicks and labourers.
 - **Computer players with personalities** (peaceful, average, vicious) that can shift with how the game treats them, scored with plain integers so you can tune them.
 - **Fair online play.** Every state carries a sequence number for rejecting stale actions, and everything turns into JSON and back.
 
@@ -84,6 +84,7 @@ The board is the classic 15 × 15 cross, with four colours, 0 to 3, starting 13 
 | `safeSquares` | off | Start squares, and the square 8 steps after each, are safe from capture |
 | `threeSixesForfeit` | off | A third six in a row ends the turn without a move |
 | `stacking` | on | Your own pieces may share a square. Two or more are a wall: nobody else can land on, pass or kick them |
+| `wallsStopOwn` | on | Your wall stops your other pieces too: they can join it, but not pass it |
 | `exactRollHome` | on | Reaching home needs the exact number; when off, overshooting lands home |
 | `backwardCaptures` | on | A piece may move backwards, but only to capture |
 | `startAssist` | on | Each player's first roll is a six |
