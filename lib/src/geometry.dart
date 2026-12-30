@@ -59,6 +59,12 @@ abstract final class Progress {
   /// Whether progress [p] is on the shared ring, where pieces can meet.
   static bool isOnRing(int p) => p >= furthestBehind && p <= lastRing;
 
+  /// Whether [p] is a progress a piece can have.
+  static bool isValid(int p) =>
+      p == base ||
+      (p >= furthestBehind && p <= home) ||
+      (isRaid(p) && isOnRing(raidEntry(p)) && raidDepth(p) >= 1 && raidDepth(p) <= 5);
+
   /// Whether progress [p] is out of base and not yet home.
   static bool isInPlay(int p) => isRaid(p) || (p >= furthestBehind && p < home);
 }

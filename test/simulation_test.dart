@@ -3,64 +3,11 @@ import 'package:test/test.dart';
 
 import 'helpers.dart';
 
-/// Plays a whole game. [chooser] picks the action for each turn.
-({GameState state, int actions}) playOut(
-  GameState start,
-  LudoRng rng,
-  GameAction Function(GameState) chooser, {
-  void Function(GameState)? check,
-}) {
-  var s = start;
-  var actions = 0;
-  while (!s.isOver) {
-    s = Engine.apply(s, chooser(s), rng).state;
-    check?.call(s);
-    if (++actions > 20000) fail('Game did not finish');
-  }
-  return (state: s, actions: actions);
-}
-
 GameAction randomMover(GameState s, LudoRng rng) {
   if (s.phase == Phase.roll) return RollAction(s.turn);
   final moves = Engine.currentMoves(s);
   final m = moves[rng.nextInt(moves.length)];
   return MoveAction(s.actor, piece: m.piece, to: m.to, roll: m.roll);
-}
-
-void checkInvariants(GameState s) {
-  expect(s.finishOrder.toSet(), hasLength(s.finishOrder.length), reason: 'finishOrder unique');
-  for (final seat in s.seats) {
-    expect(seat.pieces, hasLength(4));
-    for (final p in seat.pieces) {
-      expect(
-        p == Progress.base ||
-            (Progress.isRaid(p) || (p >= Progress.furthestBehind && p <= Progress.home)),
-        isTrue,
-        reason: 'progress $p in range',
-      );
-    }
-  }
-  if (!s.rules.stacking && !s.rules.safeSquares) {
-    final cells = <int>{};
-    for (final seat in s.seats) {
-      for (final p in seat.pieces) {
-        if (!Progress.isInPlay(p)) continue;
-        final cell = BoardGeometry.cellOf(seat.colour, p);
-        expect(cells.add(cell), isTrue, reason: 'two pieces on cell $cell');
-      }
-    }
-  }
-  if (s.rules.stacking && !s.rules.safeSquares) {
-    final owner = <int, int>{};
-    for (final (i, seat) in s.seats.indexed) {
-      for (final p in seat.pieces.where(Progress.isInPlay)) {
-        final cell = BoardGeometry.cellOf(seat.colour, p);
-        expect(owner.putIfAbsent(cell, () => i), i, reason: 'two colours on cell $cell');
-      }
-    }
-  }
-  expect(s.phase == Phase.move, s.die != null, reason: 'a roll to spend, and only then');
-  if (s.isOver) expect(s.finishOrder, hasLength(s.seats.length));
 }
 
 void main() {

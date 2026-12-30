@@ -1,3 +1,7 @@
+// Reads files, so not in JavaScript.
+@TestOn('vm')
+library;
+
 import 'dart:convert';
 import 'dart:io';
 

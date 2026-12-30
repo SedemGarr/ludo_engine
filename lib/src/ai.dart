@@ -179,11 +179,14 @@ final class AiWeights {
     'casualPower': casualPower,
   };
 
-  /// Reads weights written by [toJson]. Missing keys keep their defaults and
-  /// unknown ones are ignored, so a partial set from Remote Config is fine.
+  /// Reads weights written by [toJson]. Keys that are missing or aren't numbers
+  /// keep their defaults and unknown ones are ignored, so a partial set from Remote Config is fine.
   factory AiWeights.fromJson(Map<String, Object?> json) {
     const d = AiWeights();
-    int read(String key, int fallback) => (json[key] as num?)?.toInt() ?? fallback;
+    int read(String key, int fallback) => switch (json[key]) {
+      final num n when n.isFinite => n.toInt(),
+      _ => fallback,
+    };
     return AiWeights(
       progress: read('progress', d.progress),
       leaveBase: read('leaveBase', d.leaveBase),
@@ -328,7 +331,7 @@ abstract final class AiPlayer {
     int? leader;
     var best = -1;
     for (final i in state.activeSeats) {
-      if (i == state.actor) continue;
+      if (state.sameSide(i, state.movingSeat) || state.seats[i].hasFinished) continue;
       final progress = state.seats[i].totalProgress;
       if (progress > best) {
         best = progress;
@@ -349,7 +352,7 @@ abstract final class AiPlayer {
     int? target,
     AiWeights w,
   ) {
-    final seat = state.current;
+    final seat = state.seats[state.movingSeat];
     final rules = state.rules;
     var s = _gain(state, m, personality, target, w);
 
@@ -358,10 +361,10 @@ abstract final class AiPlayer {
     if (_joinsOwn(state, m.piece, m.to)) {
       if (ring != null) s += w.wall;
     } else {
-      s -= w.danger * field.threats(state.actor, m.to);
+      s -= w.danger * field.threats(state.movingSeat, m.to);
     }
     if (m.from != Progress.base && !_joinsOwn(state, m.piece, m.from)) {
-      s += w.escape * field.threats(state.actor, m.from);
+      s += w.escape * field.threats(state.movingSeat, m.from);
     }
 
     if (rules.safeSquares && ring != null && BoardGeometry.isSafeRing(ring)) {
@@ -378,7 +381,7 @@ abstract final class AiPlayer {
     int? target,
     AiWeights w,
   ) {
-    final seat = state.current;
+    final seat = state.seats[state.movingSeat];
     final rules = state.rules;
     final from = m.from == Progress.base ? Progress.behindStart : Progress.effective(m.from);
     final to = Progress.effective(m.to);
@@ -420,7 +423,7 @@ abstract final class AiPlayer {
 
   /// Whether [piece] at [progress] shares a cell with another of its own.
   static bool _joinsOwn(GameState state, int piece, int progress) {
-    final me = state.current;
+    final me = state.seats[state.movingSeat];
     final cell = BoardGeometry.cellOf(me.colour, progress);
     for (var i = 0; i < me.pieces.length; i++) {
       if (i == piece || !Progress.isInPlay(me.pieces[i])) continue;
@@ -429,10 +432,11 @@ abstract final class AiPlayer {
     return false;
   }
 
-  /// Opponent pieces that could capture the current seat's piece standing at
+  /// Opponent pieces that could capture the [GameState.movingSeat]'s piece at
   /// [progress] on their next roll, by whatever kicks the rules allow. Walls
   /// in their way count.
-  static int threats(GameState state, int progress) => _Field(state).threats(state.actor, progress);
+  static int threats(GameState state, int progress) =>
+      _Field(state).threats(state.movingSeat, progress);
 
   /// The move that starts the best plan for every roll in hand, or null to
   /// pass. A plan is worth what each of its moves gains, scored as [score]
@@ -452,7 +456,7 @@ abstract final class AiPlayer {
     int? target,
     bool Function(LegalMove)? allow,
   }) {
-    final seat = state.actor;
+    final seat = state.movingSeat;
     final mood = personality ?? state.current.effectivePersonality(state.rules);
     final aim = target ?? _leader(state);
     List<LegalMove> options(GameState s) => _filter([
@@ -472,7 +476,7 @@ abstract final class AiPlayer {
           bank: s.bank.sublist(0, s.bank.length - 1),
         );
       }
-      if (depth == 0 || s.phase != Phase.move || s.actor != seat || s.turn != state.turn) {
+      if (depth == 0 || s.phase != Phase.move || s.movingSeat != seat || s.turn != state.turn) {
         return (worth(s) - before, s);
       }
       final moves = options(s);
@@ -480,7 +484,7 @@ abstract final class AiPlayer {
       (int, GameState)? best;
       for (final m in moves) {
         budget--;
-        final (rest, end) = line(_play(s, seat, m), depth - 1);
+        final (rest, end) = line(_play(s, m), depth - 1);
         final v = _gain(s, m, mood, aim, weights) + rest;
         if (best == null || v > best.$1) best = (v, end);
       }
@@ -490,7 +494,7 @@ abstract final class AiPlayer {
     final first = options(state);
     if (first.isEmpty) return null;
     if (first.length == 1) return first.single;
-    final lines = [for (final m in first) line(_play(state, seat, m), _planDepth - 1)];
+    final lines = [for (final m in first) line(_play(state, m), _planDepth - 1)];
     final scores = [
       for (final (i, m) in first.indexed) _gain(state, m, mood, aim, weights) + lines[i].$1,
     ];
@@ -521,7 +525,7 @@ abstract final class AiPlayer {
     const len = BoardGeometry.ringLength;
     var count = 0;
     for (var s = 0; s < state.seats.length; s++) {
-      if (s == seat) continue;
+      if (state.sameSide(s, seat)) continue;
       final enemy = state.seats[s];
       for (final q in enemy.pieces) {
         final theirs = BoardGeometry.ringIndex(enemy.colour, q);
@@ -541,9 +545,9 @@ abstract final class AiPlayer {
   static const _planDepth = 4;
   static const _planBudget = 600;
 
-  static GameState _play(GameState s, int seat, LegalMove m) => Engine.apply(
+  static GameState _play(GameState s, LegalMove m) => Engine.apply(
     s,
-    MoveAction(seat, piece: m.piece, to: m.to, roll: m.roll),
+    MoveAction(s.actor, piece: m.piece, to: m.to, roll: m.roll),
     const _NoDice(),
   ).state;
 
@@ -576,7 +580,9 @@ abstract final class AiPlayer {
     final field = _Field(state);
     var total = 0;
     for (var o = 0; o < state.seats.length; o++) {
-      if (o == seat || state.seats[o].hasFinished || state.labour.containsKey(o)) continue;
+      if (state.sameSide(o, seat) || state.seats[o].hasFinished || state.labour.containsKey(o)) {
+        continue;
+      }
       // Most can't kick anything: no need to play their rolls out. Threats
       // leave out raiders.
       if (!state.seats[o].pieces.any(Progress.isRaid) &&
@@ -671,7 +677,7 @@ abstract final class AiPlayer {
     const len = BoardGeometry.ringLength;
     for (final wall in walls) {
       for (var o = 0; o < state.seats.length; o++) {
-        if (o == seat) continue;
+        if (state.sameSide(o, seat)) continue;
         final enemy = state.seats[o];
         var holding = false;
         for (final q in enemy.pieces) {
@@ -712,8 +718,20 @@ final class _Field {
     }
   }
 
-  /// Whether somebody's wall on [cell] stops [seat].
-  bool _stops(int seat, int cell) => state.rules.stacking && _walls[cell] & ~(1 << seat) != 0;
+  /// Whether somebody's wall on [cell] stops [seat] landing there.
+  bool _stops(int seat, int cell) =>
+      state.rules.stacking && _walls[cell] & ~(1 << seat | _partner(seat)) != 0;
+
+  /// The bit for [seat]'s partner, whose walls let it through.
+  int _partner(int seat) => switch (state.partnerOf(seat)) {
+    final int p => 1 << p,
+    null => 0,
+  };
+
+  /// Whether a wall on [cell], its own included, stops [seat] going past.
+  bool _bars(int seat, int cell) =>
+      state.rules.stacking &&
+      (state.rules.wallsStopOwn ? _walls[cell] & ~_partner(seat) != 0 : _stops(seat, cell));
 
   /// Opponent pieces that could kick [seat]'s piece at [progress] with one
   /// roll, or only those of the seat [from].
@@ -735,7 +753,7 @@ final class _Field {
     }
     var count = 0;
     for (var e = 0; e < state.seats.length; e++) {
-      if (e == seat || (from != null && e != from) || _stops(e, cell)) continue;
+      if (state.sameSide(e, seat) || (from != null && e != from) || _stops(e, cell)) continue;
       final enemy = state.seats[e];
       final side = across != null && _slides(enemy.colour, across) ? across : null;
       for (final p in enemy.pieces) {
@@ -765,7 +783,8 @@ final class _Field {
     if (from == null) return false;
     bool clear(int steps, int way) {
       for (var i = 1; i <= steps; i++) {
-        if (_stops(seat, BoardGeometry.ring[(from + i * way + len) % len])) return false;
+        final cell = BoardGeometry.ring[(from + i * way + len) % len];
+        if (i < steps ? _bars(seat, cell) : _stops(seat, cell)) return false;
       }
       return true;
     }
@@ -784,7 +803,7 @@ final class _Field {
     final depth = raid ? Progress.raidDepth(progress) : progress - Progress.lastRing;
     var count = 0;
     for (var e = 0; e < state.seats.length; e++) {
-      if (e == seat || (from != null && e != from) || _stops(e, cell)) continue;
+      if (state.sameSide(e, seat) || (from != null && e != from) || _stops(e, cell)) continue;
       final enemy = state.seats[e];
       for (final p in enemy.pieces) {
         if (!Progress.isInPlay(p) || Progress.isRaid(p)) continue;
@@ -800,7 +819,9 @@ final class _Field {
           steps = entry - p + depth;
         }
         if (steps < 1 || steps > 6) continue;
-        if (!BoardGeometry.hops(enemy.colour, p, to).any((c) => _stops(e, c))) count++;
+        final path = BoardGeometry.hops(enemy.colour, p, to);
+        if (_stops(e, path.last) || path.take(path.length - 1).any((c) => _bars(e, c))) continue;
+        count++;
       }
     }
     return count;

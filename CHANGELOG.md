@@ -1,3 +1,26 @@
+## 0.9.1
+
+- **Fix:** `catchUpAssist` could hold up a game for ever. With `bankSixes` and `threeSixesForfeit` off, a player with nothing in play and their start blocked was given sixes they couldn't use, each earning another. The six now comes only when it can bring a piece out; otherwise the die decides.
+- **Fix:** `SeededRng` gives the same numbers compiled to JavaScript as it does everywhere else. Before, a seeded game on the web was a different game. CI runs the tests both ways.
+- **Change:** every `fromJson` throws a `FormatException` for malformed input, where most threw a `TypeError`. `GameState.fromJson` and `Seat.fromJson` also refuse what can't be played (a colour, piece, die or turn out of range) and states saved by a newer version of the format. `AiWeights.fromJson` ignores values that aren't numbers.
+- **Fix:** `GameState.seats` can't be changed in place after an action or a load, as it already couldn't in a new game.
+- **New:** `Progress.isValid`.
+- The tests play random mixes of house rules. Fixtures have a new `teams_catch_up` set; the others are unchanged.
+
+## 0.9.0
+
+- **New:** two against two, `RuleSet.teams`, off by default and for four players. Partners sit opposite each other. They can't kick each other, share squares, and go through each other's walls (two pieces of different partners don't make one). A player with every piece home moves their partner's with their rolls: moves still come from `actor`, and `movingSeat` says whose pieces they move. The first pair to bring all eight home wins and ends the game.
+- **New:** `movingSeat`, `partnerOf`, `sameSide`, `winners` and `placeOf` on a game state. `winners` and `placeOf` work for every game; use them rather than the first of `finishOrder`.
+- With `teams`, `finishOrder` stays empty until the end, `Moved` and `Captured` name the seat whose piece moved, and kicks count for the player who rolled.
+- The computer never aims at a partner, or counts them as a danger.
+- Fixtures regenerated, with three `teams` sets. Games without teams play as before.
+
+## 0.8.0
+
+- **Change:** a wall stops its own player too. Their other pieces can land on it, to join it, but not pass it, forwards, backwards or in the home column. `RuleSet.wallsStopOwn`, **on by default**; it does nothing with `stacking` off. States saved before 0.8 carry on without it.
+- **Change:** the computer counts those walls when it judges who could kick a piece.
+- Fixtures regenerated, with an `own_walls_open` set for playing without the new rule.
+
 ## 0.7.0
 
 - **Change:** a side kick that would slide the piece backwards is now a choice. `legalMoves` also offers the same move without the slide: it stops at `LegalMove.landing` and kicks only what stands there. Side kicks that gain ground are unchanged.

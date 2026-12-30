@@ -165,6 +165,45 @@ test('the game ends when one player is left', () => {
   assert.deepEqual(result.state.finishOrder, [0, 1]);
 });
 
+test('a catch-up six comes only when it can bring a piece out', () => {
+  // Colour 2's 26 is colour 0's start: a wall there keeps colour 0 in.
+  const rules = { catchUpAssist: true, bankSixes: false };
+  const blocked = { ...position([[base, base, base, base], [26, 26, base, base]], null, rules), phase: 'roll' };
+  const result = apply(blocked, { type: 'roll', seat: 0 }, rolls(3));
+  assert.deepEqual(types(result), ['rolled', 'noMoves', 'turnChanged']);
+  assert.equal(result.events[0].assisted, false);
+  assert.equal(result.state.turn, 1);
+
+  const open = { ...position([[base, base, base, base], [25, 25, base, base]], null, rules), phase: 'roll' };
+  assert.equal(apply(open, { type: 'roll', seat: 0 }, rolls()).events[0].assisted, true);
+});
+
+test('normalizeState refuses games that cannot be played', () => {
+  const good = position([[10, base, base, base], [base, base, base, base]], 3);
+  assert.deepEqual(normalizeState(good), good);
+  const seat = (change) => ({ ...good, seats: [{ ...good.seats[0], ...change }, good.seats[1]] });
+  for (const bad of [
+    null,
+    { ...good, v: 2 },
+    { ...good, die: 42 },
+    { ...good, die: null },
+    { ...good, turn: 2 },
+    { ...good, phase: 'dance' },
+    { ...good, finishOrder: [0, 0] },
+    { ...good, bank: [7] },
+    { ...good, seats: [good.seats[0]] },
+    { ...good, rules: { ...good.rules, teams: true } },
+    { ...good, rules: { ...good.rules, stacking: 'yes' } },
+    seat({ colour: 9 }),
+    seat({ colour: 2 }),
+    seat({ pieces: [1] }),
+    seat({ pieces: [57, base, base, base] }),
+    seat({ personality: 'grumpy' }),
+  ]) {
+    assert.throws(() => normalizeState(bad), RangeError, JSON.stringify(bad));
+  }
+});
+
 test('the computer can take over a seat', () => {
   const state = position([[10, base, base, base], [base, base, base, base]], 3);
   const taken = aiTakeover(state, 0, 'vicious');

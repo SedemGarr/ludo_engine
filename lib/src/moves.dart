@@ -1,4 +1,5 @@
 import 'geometry.dart';
+import 'json.dart';
 import 'state.dart';
 
 /// How a [LegalMove] moves its piece: out of base onto its start square,
@@ -38,9 +39,10 @@ final class PieceRef {
   /// This reference as JSON.
   Map<String, Object?> toJson() => {'seat': seat, 'piece': piece};
 
-  /// Reads a reference written by [toJson].
+  /// Reads a reference written by [toJson]. Throws a [FormatException] if it
+  /// can't be.
   factory PieceRef.fromJson(Map<String, Object?> json) =>
-      PieceRef(json['seat'] as int, json['piece'] as int);
+      PieceRef(readInt(json, 'seat'), readInt(json, 'piece'));
 }
 
 /// A move the current player may make with a roll. Pass its [piece], [to] and
@@ -120,35 +122,44 @@ Map<int, List<PieceRef>> _occupants(GameState state) {
   return occupants;
 }
 
-/// Cells where another player than [seatIndex] has two or more pieces: walls,
-/// with [RuleSet.stacking], that nobody else may land on or pass.
-Set<int> _walls(GameState state, Map<int, List<PieceRef>> occupants, int seatIndex) {
-  if (!state.rules.stacking) return const {};
-  final walls = <int>{};
+/// Cells with walls, two or more pieces of a player with [RuleSet.stacking]:
+/// `theirs`, which [seatIndex] may not land on or pass, and `own`, which its
+/// other pieces may land on but not pass, with [RuleSet.wallsStopOwn].
+({Set<int> theirs, Set<int> own}) _walls(
+  GameState state,
+  Map<int, List<PieceRef>> occupants,
+  int seatIndex,
+) {
+  if (!state.rules.stacking) return (theirs: const {}, own: const {});
+  final theirs = <int>{};
+  final own = <int>{};
   for (final MapEntry(key: cell, value: refs) in occupants.entries) {
     for (var s = 0; s < state.seats.length; s++) {
-      if (s != seatIndex && refs.where((r) => r.seat == s).length > 1) walls.add(cell);
+      if (s == seatIndex && !state.rules.wallsStopOwn) continue;
+      if (s == state.partnerOf(seatIndex)) continue;
+      if (refs.where((r) => r.seat == s).length > 1) (s == seatIndex ? own : theirs).add(cell);
     }
   }
-  return walls;
+  return (theirs: theirs, own: own);
 }
 
-/// Every move the acting player ([GameState.actor]) may make with [roll].
+/// Every move the acting player ([GameState.actor]) may make with [roll], with
+/// the pieces of [GameState.movingSeat].
 /// The one place move legality is decided.
 List<LegalMove> legalMoves(GameState state, int roll) {
   final rules = state.rules;
-  final seatIndex = state.actor;
+  final seatIndex = state.movingSeat;
   final seat = state.seats[seatIndex];
   final colour = seat.colour;
   final occupants = _occupants(state);
-  final walls = _walls(state, occupants, seatIndex);
+  final (theirs: walls, own: ownWalls) = _walls(state, occupants, seatIndex);
   final moves = <LegalMove>[];
   // Stopping where the roll lands instead of a side kick that slides back.
   final declined = <LegalMove>[];
 
   List<PieceRef> opponentsOn(int cell) => [
     for (final ref in occupants[cell] ?? const <PieceRef>[])
-      if (ref.seat != seatIndex) ref,
+      if (!state.sameSide(seatIndex, ref.seat)) ref,
   ];
 
   /// What landing at [to] kicks, and where the piece ends up (across the
@@ -158,7 +169,11 @@ List<LegalMove> legalMoves(GameState state, int roll) {
     if (to == Progress.home) return none;
     final cell = BoardGeometry.cellOf(colour, to);
     final here = occupants[cell] ?? const <PieceRef>[];
-    if (!rules.stacking && here.any((r) => r.seat == seatIndex && r.piece != movingPiece)) {
+    if (!rules.stacking &&
+        here.any(
+          (r) =>
+              state.sameSide(seatIndex, r.seat) && !(r.seat == seatIndex && r.piece == movingPiece),
+        )) {
       return null;
     }
 
@@ -196,7 +211,7 @@ List<LegalMove> legalMoves(GameState state, int roll) {
   }
 
   void add(int piece, int from, int to, MoveKind kind, {bool onlyToKick = false, int? walkedTo}) {
-    if (walls.isNotEmpty) {
+    if (walls.isNotEmpty || ownWalls.isNotEmpty) {
       final path = BoardGeometry.hops(
         colour,
         from,
@@ -204,6 +219,7 @@ List<LegalMove> legalMoves(GameState state, int roll) {
         backward: kind == MoveKind.backward,
       );
       if (path.any(walls.contains)) return;
+      if (path.take(path.length - 1).any(ownWalls.contains)) return;
     }
     final result = landing(to, piece);
     if (result == null || (onlyToKick && result.all.isEmpty)) return;

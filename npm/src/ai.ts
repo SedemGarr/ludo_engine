@@ -30,6 +30,9 @@ import {
   effectivePersonality,
   hasFinished,
   hasPiecesInPlay,
+  movingSeat,
+  partnerOf,
+  sameSide,
   totalProgress,
 } from './state.js';
 
@@ -211,7 +214,7 @@ function leader(state: GameState): number | null {
   let result: number | null = null;
   let best = -1;
   for (const i of activeSeats(state)) {
-    if (i === actor(state)) continue;
+    if (sameSide(state, i, movingSeat(state)) || hasFinished(state.seats[i])) continue;
     const progress = totalProgress(state.seats[i]);
     if (progress > best) {
       best = progress;
@@ -229,7 +232,7 @@ export function score(
   target: number | null,
   w: AiWeights,
 ): number {
-  const seat = state.seats[actor(state)];
+  const seat = state.seats[movingSeat(state)];
   let s = gain(state, m, personality, target, w);
 
   const field = new Field(state);
@@ -237,10 +240,10 @@ export function score(
   if (joinsOwn(state, m.piece, m.to)) {
     if (ring !== null) s += w.wall;
   } else {
-    s -= w.danger * field.threats(actor(state), m.to);
+    s -= w.danger * field.threats(movingSeat(state), m.to);
   }
   if (m.from !== Progress.base && !joinsOwn(state, m.piece, m.from)) {
-    s += w.escape * field.threats(actor(state), m.from);
+    s += w.escape * field.threats(movingSeat(state), m.from);
   }
 
   if (state.rules.safeSquares && ring !== null && isSafeRing(ring)) s += w.safeSquare;
@@ -250,7 +253,7 @@ export function score(
 /** What `m` gains there and then, whatever the danger where it lands. */
 function gain(state: GameState, m: LegalMove, personality: Personality, target: number | null, w: AiWeights): number {
   const rules = state.rules;
-  const seat = state.seats[actor(state)];
+  const seat = state.seats[movingSeat(state)];
   const from = m.from === Progress.base ? Progress.behindStart : effective(m.from);
   const to = effective(m.to);
   let s = (to - from) * w.progress;
@@ -291,7 +294,7 @@ function gain(state: GameState, m: LegalMove, personality: Personality, target: 
 
 /** Whether `piece` at `progress` shares a cell with another of its own. */
 function joinsOwn(state: GameState, piece: number, progress: number): boolean {
-  const me = state.seats[actor(state)];
+  const me = state.seats[movingSeat(state)];
   const cell = cellOf(me.colour, progress);
   return me.pieces.some((p, i) => i !== piece && isInPlay(p) && cellOf(me.colour, p) === cell);
 }
@@ -301,7 +304,7 @@ function joinsOwn(state: GameState, piece: number, progress: number): boolean {
  * on their next roll, by whatever kicks the rules allow. Walls in their way count.
  */
 export function threats(state: GameState, progress: number): number {
-  return new Field(state).threats(actor(state), progress);
+  return new Field(state).threats(movingSeat(state), progress);
 }
 
 /** The board by cell, for working out who could kick what. */
@@ -322,9 +325,21 @@ class Field {
     });
   }
 
-  /** Whether somebody's wall on `cell` stops `seat`. */
+  /** Whether somebody's wall on `cell` stops `seat` landing there. */
   private stops(seat: number, cell: number): boolean {
-    return this.state.rules.stacking && ((this.walls.get(cell) ?? 0) & ~(1 << seat)) !== 0;
+    return this.state.rules.stacking && ((this.walls.get(cell) ?? 0) & ~((1 << seat) | this.partner(seat))) !== 0;
+  }
+
+  /** The bit for `seat`'s partner, whose walls let it through. */
+  private partner(seat: number): number {
+    const p = partnerOf(this.state, seat);
+    return p === null ? 0 : 1 << p;
+  }
+
+  /** Whether a wall on `cell`, its own included, stops `seat` going past. */
+  private bars(seat: number, cell: number): boolean {
+    const { stacking, wallsStopOwn } = this.state.rules;
+    return stacking && (wallsStopOwn ? ((this.walls.get(cell) ?? 0) & ~this.partner(seat)) !== 0 : this.stops(seat, cell));
   }
 
   /** Opponent pieces that could kick `seat`'s piece at `progress` with one roll, or only those of the seat `from`. */
@@ -345,7 +360,7 @@ class Field {
     }
     let count = 0;
     this.state.seats.forEach((enemy, e) => {
-      if (e === seat || (from !== undefined && e !== from) || this.stops(e, cell)) return;
+      if (sameSide(this.state, e, seat) || (from !== undefined && e !== from) || this.stops(e, cell)) return;
       const side = opposite !== null && slides(enemy.colour, opposite) ? opposite : null;
       for (const p of enemy.pieces) {
         if (this.reaches(e, enemy.colour, p, ring) || (side !== null && this.reaches(e, enemy.colour, p, side))) {
@@ -363,7 +378,8 @@ class Field {
     if (from === null) return false;
     const clear = (steps: number, way: number): boolean => {
       for (let i = 1; i <= steps; i++) {
-        if (this.stops(seat, RING[(from + i * way + RING_LENGTH) % RING_LENGTH])) return false;
+        const cell = RING[(from + i * way + RING_LENGTH) % RING_LENGTH];
+        if (i < steps ? this.bars(seat, cell) : this.stops(seat, cell)) return false;
       }
       return true;
     };
@@ -381,7 +397,7 @@ class Field {
     const depth = raiding ? raidDepth(progress) : progress - Progress.lastRing;
     let count = 0;
     this.state.seats.forEach((enemy, e) => {
-      if (e === seat || (from !== undefined && e !== from) || this.stops(e, cell)) return;
+      if (sameSide(this.state, e, seat) || (from !== undefined && e !== from) || this.stops(e, cell)) return;
       for (const p of enemy.pieces) {
         if (!isInPlay(p) || isRaid(p)) continue;
         let to: number;
@@ -397,7 +413,9 @@ class Field {
           steps = entry - p + depth;
         }
         if (steps < 1 || steps > 6) continue;
-        if (!hops(enemy.colour, p, to).some((c) => this.stops(e, c))) count++;
+        const path = hops(enemy.colour, p, to);
+        if (this.stops(e, path[path.length - 1]) || path.slice(0, -1).some((c) => this.bars(e, c))) continue;
+        count++;
       }
     });
     return count;
@@ -444,8 +462,8 @@ export function plan(
   { personality, target, allow }: PlanOptions = {},
 ): LegalMove | null {
   void rng;
-  const seat = actor(state);
-  const mood = personality ?? effectivePersonality(state.seats[seat], state.rules);
+  const seat = movingSeat(state);
+  const mood = personality ?? effectivePersonality(state.seats[actor(state)], state.rules);
   const aim = target === undefined || target === null ? leader(state) : target;
   const options = (s: GameState) =>
     filter(
@@ -455,7 +473,7 @@ export function plan(
   const worth = (s: GameState) => shape(s, seat, weights) + standing(s, seat, weights);
   const before = worth(state);
   const play = (s: GameState, m: LegalMove) =>
-    apply(s, { type: 'move', seat, piece: m.piece, to: m.to, roll: m.roll }, noDice).state;
+    apply(s, { type: 'move', seat: actor(s), piece: m.piece, to: m.to, roll: m.roll }, noDice).state;
 
   let budget = PLAN_BUDGET;
   const line = (at: GameState, depth: number): [number, GameState] => {
@@ -467,7 +485,7 @@ export function plan(
       if (kept.length > 0) s.bank = kept;
       else delete s.bank;
     }
-    if (depth === 0 || s.phase !== 'move' || actor(s) !== seat || s.turn !== state.turn) return [worth(s) - before, s];
+    if (depth === 0 || s.phase !== 'move' || movingSeat(s) !== seat || s.turn !== state.turn) return [worth(s) - before, s];
     const moves = options(s);
     if (moves.length === 0 || budget <= 0) return [worth(s) - before, s];
     let best: [number, GameState] | null = null;
@@ -505,7 +523,7 @@ function farThreats(state: GameState, seat: number, progress: number): number {
   if (state.rules.safeSquares && isSafeRing(ring)) return 0;
   let count = 0;
   state.seats.forEach((enemy, s) => {
-    if (s === seat) return;
+    if (sameSide(state, s, seat)) return;
     for (const q of enemy.pieces) {
       const theirs = ringIndex(enemy.colour, q);
       if (theirs === null) continue;
@@ -544,7 +562,7 @@ function expectedLoss(state: GameState, seat: number): number {
   const field = new Field(state);
   let total = 0;
   state.seats.forEach((other, o) => {
-    if (o === seat || hasFinished(other) || state.labour?.[String(o)] !== undefined) return;
+    if (sameSide(state, o, seat) || hasFinished(other) || state.labour?.[String(o)] !== undefined) return;
     // Most can't kick anything: no need to play their rolls out. Threats leave out raiders.
     if (!other.pieces.some(isRaid) && !me.pieces.some((p) => field.threats(seat, p, o) > 0)) return;
     const theirs = { ...state, turn: o };
@@ -630,7 +648,7 @@ export function shape(state: GameState, seat: number, w: AiWeights): number {
 
   for (const wall of walls) {
     state.seats.forEach((enemy, o) => {
-      if (o === seat) return;
+      if (sameSide(state, o, seat)) return;
       let holding = false;
       for (const q of enemy.pieces) {
         const theirs = ringIndex(enemy.colour, q);

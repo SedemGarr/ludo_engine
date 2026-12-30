@@ -1,3 +1,5 @@
+import 'json.dart';
+
 /// House rules, chosen by the host when the game is set up.
 final class RuleSet {
   /// Start cells and the cell 8 steps after each are safe from capture.
@@ -10,6 +12,10 @@ final class RuleSet {
   /// opponent may land on them, pass them or kick them from across the arm.
   final bool stacking;
 
+  /// With [stacking], a wall stops its own player's other pieces too: they may
+  /// land on it, to join it, but not pass it. Its own pieces move off freely.
+  final bool wallsStopOwn;
+
   /// Reaching home needs the exact number. When off, overshooting lands home.
   final bool exactRollHome;
 
@@ -19,7 +25,8 @@ final class RuleSet {
   /// Each player's first roll is a six.
   final bool startAssist;
 
-  /// With no pieces in play, the next roll is a six.
+  /// With no pieces in play, the next roll is a six, as long as it can bring
+  /// one out.
   final bool catchUpAssist;
 
   /// Capturing a piece earns another roll.
@@ -58,11 +65,18 @@ final class RuleSet {
   /// order, on any pieces. When off, each six is moved before the next roll.
   final bool bankSixes;
 
+  /// Two against two, for four players. Partners sit opposite each other. They
+  /// can't kick each other, and go through each other's walls. Someone with
+  /// every piece home moves their partner's with their rolls, and the first
+  /// pair to bring all eight home wins. [endWhenHumansDone] does nothing then.
+  final bool teams;
+
   /// House rules. The defaults are the commonest way to play.
   const RuleSet({
     this.safeSquares = false,
     this.threeSixesForfeit = false,
     this.stacking = true,
+    this.wallsStopOwn = true,
     this.exactRollHome = true,
     this.backwardCaptures = true,
     this.startAssist = true,
@@ -76,6 +90,7 @@ final class RuleSet {
     this.homeKicks = false,
     this.labourers = false,
     this.bankSixes = true,
+    this.teams = false,
   });
 
   /// These rules with the given ones changed.
@@ -83,6 +98,7 @@ final class RuleSet {
     bool? safeSquares,
     bool? threeSixesForfeit,
     bool? stacking,
+    bool? wallsStopOwn,
     bool? exactRollHome,
     bool? backwardCaptures,
     bool? startAssist,
@@ -96,10 +112,12 @@ final class RuleSet {
     bool? homeKicks,
     bool? labourers,
     bool? bankSixes,
+    bool? teams,
   }) => RuleSet(
     safeSquares: safeSquares ?? this.safeSquares,
     threeSixesForfeit: threeSixesForfeit ?? this.threeSixesForfeit,
     stacking: stacking ?? this.stacking,
+    wallsStopOwn: wallsStopOwn ?? this.wallsStopOwn,
     exactRollHome: exactRollHome ?? this.exactRollHome,
     backwardCaptures: backwardCaptures ?? this.backwardCaptures,
     startAssist: startAssist ?? this.startAssist,
@@ -113,6 +131,7 @@ final class RuleSet {
     homeKicks: homeKicks ?? this.homeKicks,
     labourers: labourers ?? this.labourers,
     bankSixes: bankSixes ?? this.bankSixes,
+    teams: teams ?? this.teams,
   );
 
   /// These rules as JSON, keyed by field name.
@@ -120,6 +139,7 @@ final class RuleSet {
     'safeSquares': safeSquares,
     'threeSixesForfeit': threeSixesForfeit,
     'stacking': stacking,
+    'wallsStopOwn': wallsStopOwn,
     'exactRollHome': exactRollHome,
     'backwardCaptures': backwardCaptures,
     'startAssist': startAssist,
@@ -133,16 +153,20 @@ final class RuleSet {
     'homeKicks': homeKicks,
     'labourers': labourers,
     'bankSixes': bankSixes,
+    'teams': teams,
   };
 
   /// Missing keys fall back to the defaults, so older saves still load.
+  ///
+  /// Throws a [FormatException] for a value that isn't true or false.
   factory RuleSet.fromJson(Map<String, Object?> json) {
     const d = RuleSet();
-    bool read(String key, bool fallback) => json[key] as bool? ?? fallback;
+    bool read(String key, bool fallback) => readBool(json, key, or: fallback);
     return RuleSet(
       safeSquares: read('safeSquares', d.safeSquares),
       threeSixesForfeit: read('threeSixesForfeit', d.threeSixesForfeit),
       stacking: read('stacking', d.stacking),
+      wallsStopOwn: read('wallsStopOwn', d.wallsStopOwn),
       exactRollHome: read('exactRollHome', d.exactRollHome),
       backwardCaptures: read('backwardCaptures', d.backwardCaptures),
       startAssist: read('startAssist', d.startAssist),
@@ -156,6 +180,7 @@ final class RuleSet {
       homeKicks: read('homeKicks', d.homeKicks),
       labourers: read('labourers', d.labourers),
       bankSixes: read('bankSixes', d.bankSixes),
+      teams: read('teams', d.teams),
     );
   }
 

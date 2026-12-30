@@ -3,7 +3,7 @@
 The rules and computer players of [Six-Me-Ludo](https://play.google.com/store/apps/details?id=com.wayyyoutgames.six.me.ludo), as pure Dart. No Flutter, no Firebase, no dependencies: it runs in an app, on a server, in a test or on the command line.
 
 - **Immutable and deterministic.** Give it a game state and an action; get back the next state and a list of events saying what happened. The same state, action and dice always give the same result.
-- **Sixteen house rules**, from safe squares and stacking to backward captures and catch-up sixes, plus Ghanaian side kicks, home kicks and labourers.
+- **Eighteen house rules**, from safe squares and stacking to backward captures and catch-up sixes, plus Ghanaian side kicks, home kicks and labourers, and two against two.
 - **Computer players with personalities** (peaceful, average, vicious) that can shift with how the game treats them, scored with plain integers so you can tune them.
 - **Fair online play.** Every state carries a sequence number for rejecting stale actions, and everything turns into JSON and back.
 
@@ -41,19 +41,23 @@ A turn has two steps. In `Phase.roll` the current player rolls; in `Phase.move` 
 
 ```dart
 // Roll. The engine asks rng for the die, unless a house rule decides it.
-// A six is kept, and the phase stays Phase.roll to roll again.
-while (state.phase == Phase.roll) {
-  state = Engine.apply(state, RollAction(state.turn), rng).state;
+// A six is kept, and the phase stays Phase.roll to roll again. If no move is
+// possible, the turn passes to the next player.
+final player = state.turn;
+while (state.phase == Phase.roll && state.turn == player) {
+  state = Engine.apply(state, RollAction(player), rng).state;
 }
 
 // Choose. Engine.currentMoves lists what the rolls in hand (state.dice)
 // allow, each with the roll it spends.
-final move = Engine.currentMoves(state).first;
-state = Engine.apply(
-  state,
-  MoveAction(state.actor, piece: move.piece, to: move.to, roll: move.roll),
-  rng,
-).state;
+if (state.phase == Phase.move) {
+  final move = Engine.currentMoves(state).first;
+  state = Engine.apply(
+    state,
+    MoveAction(state.actor, piece: move.piece, to: move.to, roll: move.roll),
+    rng,
+  ).state;
+}
 ```
 
 When a roll leaves no legal move, the engine says so with a `NoMoves` event and passes the turn on by itself. An action out of turn or against the rules throws `IllegalActionException`, so a server can apply players' actions as they come.
@@ -84,10 +88,11 @@ The board is the classic 15 × 15 cross, with four colours, 0 to 3, starting 13 
 | `safeSquares` | off | Start squares, and the square 8 steps after each, are safe from capture |
 | `threeSixesForfeit` | off | A third six in a row ends the turn without a move |
 | `stacking` | on | Your own pieces may share a square. Two or more are a wall: nobody else can land on, pass or kick them |
+| `wallsStopOwn` | on | Your wall stops your other pieces too: they can join it, but not pass it |
 | `exactRollHome` | on | Reaching home needs the exact number; when off, overshooting lands home |
 | `backwardCaptures` | on | A piece may move backwards, but only to capture |
 | `startAssist` | on | Each player's first roll is a six |
-| `catchUpAssist` | off | With no pieces in play, the next roll is a six |
+| `catchUpAssist` | off | With no pieces in play, the next roll is a six, as long as it can bring one out |
 | `extraTurnOnCapture` | off | Capturing earns another roll |
 | `extraTurnOnHome` | off | Bringing a piece home earns another roll |
 | `bankSixes` | on | A six is kept and rolled again before moving; the rolls are then spent in any order, on any pieces. A piece that kicks can't spend the rest on itself |
@@ -97,6 +102,7 @@ The board is the classic 15 × 15 cross, with four colours, 0 to 3, starting 13 
 | `adaptiveAi` | on | Computer players' personalities shift with how the game treats them |
 | `hardcoreAi` | off | Computer players plan their whole hand and play the best plan, instead of a weighted pick of single moves |
 | `endWhenHumansDone` | on | The game ends once every human has finished |
+| `teams` | off | Two against two: seats opposite each other are partners. They can't kick each other, they pass each other's walls, and whoever is home first rolls for the other. Needs four seats |
 
 A six always earns another roll. With `bankSixes` it comes straight away; without, after the six is moved.
 
@@ -122,13 +128,13 @@ When a player leaves an online game, `Engine.aiTakeover(state, seat)` hands thei
 
 `Engine.apply` returns a `StepResult` with the new `state` and the `events` that led there, in order:
 
-`Rolled`, `RollAgain`, `NoMoves`, `Forfeited`, `Moved` (with the cells hopped through), `Captured`, `ReachedHome`, `PlayerFinished`, `Passed`, `TurnChanged` and `GameEnded`.
+`Rolled`, `RollAgain`, `NoMoves`, `Forfeited`, `Moved` (with the cells hopped through), `Captured`, `ReachedHome`, `PlayerFinished`, `Passed`, `TurnChanged` and `GameEnded`, plus `LabourStarted`, `LabourRoll` and `LabourEnded` with `labourers`.
 
 Play them back one after another to animate a turn. Every event has `toJson` and `GameEvent.fromJson`, so a server can send them to players.
 
 ## Saving and sending games
 
-`GameState`, `Seat`, `RuleSet`, `GameAction` and `GameEvent` all have `toJson` and `fromJson`. A state's `seq` goes up with every action: send the `seq` you acted on with each action and reject any that don't match, and players can never act on an out-of-date board.
+`GameState`, `Seat`, `RuleSet`, `GameAction` and `GameEvent` all have `toJson` and `fromJson`. Reading throws a `FormatException` for anything malformed, and for a state saved by a newer version of the format. A state's `seq` goes up with every action: send the `seq` you acted on with each action and reject any that don't match, and players can never act on an out-of-date board.
 
 ## In JavaScript and TypeScript
 

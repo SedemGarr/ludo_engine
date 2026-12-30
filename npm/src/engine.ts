@@ -16,6 +16,8 @@ import {
   dice,
   hasFinished,
   hasPiecesInPlay,
+  movingSeat,
+  partnerOf,
   totalProgress,
 } from './state.js';
 
@@ -72,6 +74,7 @@ export function newGame({ seats, rules = {}, firstTurn = 0 }: GameOptions): Game
   if (colours.size !== seats.length || [...colours].some((c) => !Number.isInteger(c) || c < 0 || c >= COLOURS)) {
     throw new RangeError('Colours must be different, from 0 to 3');
   }
+  if (rules.teams && seats.length !== 4) throw new RangeError('Two against two needs 4 players');
   const ordered = clone([...seats]).sort((a, b) => a.colour - b.colour);
   return {
     v: 1,
@@ -163,9 +166,17 @@ function roll(s: GameState, rng: LudoRng, events: GameEvent[]): void {
   if (s.phase !== 'roll') throw new IllegalActionError('Move or pass before rolling again');
   const seat = s.seats[s.turn];
   const boss = s.rules.labourers ? s.labour?.[s.turn] : undefined;
+  const moving = s.seats[movingSeat(s)];
+  // No catch-up help for a player whose start is blocked: a six they can't
+  // use would earn another, for ever.
   const assisted =
     (s.rules.startAssist && seat.stats.rolls === 0) ||
-    (s.rules.catchUpAssist && boss === undefined && !s.bank && !hasPiecesInPlay(seat) && seat.pieces.includes(Progress.base));
+    (s.rules.catchUpAssist &&
+      boss === undefined &&
+      !s.bank &&
+      !hasPiecesInPlay(moving) &&
+      moving.pieces.includes(Progress.base) &&
+      legalMoves(s, 6).length > 0);
   const value = assisted ? 6 : rng.nextInt(6) + 1;
   const sixes = value === 6 ? s.consecutiveSixes + 1 : 0;
 
@@ -222,15 +233,18 @@ function move(
   const chosen = options.find((m) => m.piece === piece && m.to === to && (spend === undefined || m.roll === spend));
   if (!chosen) throw new IllegalActionError(`Piece ${piece} cannot move to ${to} with ${spend ?? dice(s)}`);
 
-  const seatIndex = actor(s);
+  const player = actor(s);
+  // Whose piece moves: a partner's, once the player's own are home.
+  const seatIndex = movingSeat(s);
   const seat = s.seats[seatIndex];
+  const kicker = s.seats[player];
   const labouring = s.mover !== undefined;
   const kicks = chosen.captures.length;
   const home = reachesHome(chosen);
 
   seat.pieces[chosen.piece] = chosen.to;
-  seat.reputation = clampReputation(seat.reputation - kicks);
-  seat.stats.kicks += kicks;
+  kicker.reputation = clampReputation(kicker.reputation - kicks);
+  kicker.stats.kicks += kicks;
   if (home) seat.stats.piecesHome += 1;
 
   const left = dice(s);
@@ -242,11 +256,12 @@ function move(
     if (isCapture(chosen) && left.length > 0) {
       benched[String(chosen.piece)] = [...left];
     }
-    if (Object.keys(benched).length > 0) s.benched = benched;
+    // When the last piece got home, the rest of the hand is for the partner's.
+    if (Object.keys(benched).length > 0 && movingSeat(s) === seatIndex) s.benched = benched;
     else delete s.benched;
   }
   // Passed up for good, rather than left for a roll still in hand.
-  if (!isCapture(chosen) && options.some(isCapture) && !movesWith(s, left).some(isCapture)) missKick(seat);
+  if (!isCapture(chosen) && options.some(isCapture) && !movesWith(s, left).some(isCapture)) missKick(kicker);
   events.push({
     type: 'moved',
     seat: seatIndex,
@@ -279,13 +294,15 @@ function move(
     for (const victimSeat of new Set(chosen.captures.map((v) => v.seat))) {
       const victim = s.seats[victimSeat];
       if (hasPiecesInPlay(victim) || hasFinished(victim) || s.labour?.[victimSeat] !== undefined) continue;
-      s.labour = { ...(s.labour ?? {}), [victimSeat]: seatIndex };
-      events.push({ type: 'labourStarted', labourer: victimSeat, boss: seatIndex });
+      s.labour = { ...(s.labour ?? {}), [victimSeat]: player };
+      events.push({ type: 'labourStarted', labourer: victimSeat, boss: player });
     }
   }
 
   if (home) events.push({ type: 'reachedHome', seat: seatIndex, piece: chosen.piece });
-  if (hasFinished(seat) && !s.finishOrder.includes(seatIndex)) {
+  if (s.rules.teams && hasFinished(seat)) {
+    events.push({ type: 'playerFinished', seat: seatIndex, place: s.seats.filter(hasFinished).length });
+  } else if (hasFinished(seat) && !s.finishOrder.includes(seatIndex)) {
     s.finishOrder.push(seatIndex);
     events.push({ type: 'playerFinished', seat: seatIndex, place: s.finishOrder.length });
   }
@@ -298,7 +315,7 @@ function move(
     ((chosen.roll === 6 && !s.rules.bankSixes) ||
       (s.rules.extraTurnOnCapture && isCapture(chosen)) || (s.rules.extraTurnOnHome && home));
 
-  if (left.length === 0 || s.finishOrder.includes(seatIndex)) {
+  if (left.length === 0 || s.finishOrder.includes(player)) {
     endTurn(s, events, extra);
     return;
   }
@@ -313,7 +330,7 @@ function move(
   if (left.length > 0) s.bank = left;
   else delete s.bank;
   if (currentMoves(s).length === 0) {
-    events.push({ type: 'noMoves', seat: seatIndex });
+    events.push({ type: 'noMoves', seat: player });
     endTurn(s, events, false);
   }
 }
@@ -371,12 +388,18 @@ function endTurn(s: GameState, events: GameEvent[], extra: boolean): void {
 
 function endIfOver(s: GameState, events: GameEvent[]): boolean {
   const active = activeSeats(s);
-  const hadHumans = s.seats.some((seat) => !seat.isAi);
-  const humansLeft = active.some((i) => !s.seats[i].isAi);
-  const over = active.length <= 1 || (s.rules.endWhenHumansDone && hadHumans && !humansLeft);
-  if (!over) return false;
+  const won = (i: number) => hasFinished(s.seats[i]) && hasFinished(s.seats[partnerOf(s, i)!]);
+  if (s.rules.teams) {
+    if (!active.some(won)) return false;
+  } else {
+    const hadHumans = s.seats.some((seat) => !seat.isAi);
+    const humansLeft = active.some((i) => !s.seats[i].isAi);
+    const over = active.length <= 1 || (s.rules.endWhenHumansDone && hadHumans && !humansLeft);
+    if (!over) return false;
+  }
 
   const remaining = [...active].sort((a, b) => {
+    if (s.rules.teams && won(a) !== won(b)) return won(a) ? -1 : 1;
     const byProgress = totalProgress(s.seats[b]) - totalProgress(s.seats[a]);
     return byProgress !== 0 ? byProgress : a - b;
   });

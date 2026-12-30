@@ -27,8 +27,9 @@ void main() {
         const Seat(id: 'b', name: 'B', colour: 2),
       ],
     );
-    while (state.phase == Phase.roll) {
-      state = Engine.apply(state, RollAction(state.turn), rng).state;
+    final player = state.turn;
+    while (state.phase == Phase.roll && state.turn == player) {
+      state = Engine.apply(state, RollAction(player), rng).state;
     }
     expect(state.dice.first, 6, reason: 'start assist: the first roll is a six');
     final move = Engine.currentMoves(state).first;

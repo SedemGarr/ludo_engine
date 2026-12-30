@@ -216,6 +216,20 @@ void main() {
       expect((r.events.first as Rolled).value, 6);
     });
 
+    test('catch-up assist leaves the die alone when the start is blocked', () {
+      // Colour 2's 26 is colour 0's start: a wall there keeps colour 0 in.
+      GameState at(int progress) => position([
+        human(0),
+        human(2, pieces: [progress, progress, b, b]),
+      ], rules: const RuleSet(startAssist: false, catchUpAssist: true, bankSixes: false));
+      final blocked = Engine.apply(at(26), const RollAction(0), rolls([3]));
+      expect((blocked.events.first as Rolled).assisted, isFalse);
+      expect(blocked.state.turn, 1);
+
+      final open = Engine.apply(at(25), const RollAction(0), rolls([]));
+      expect((open.events.first as Rolled).assisted, isTrue);
+    });
+
     test('three sixes forfeits the turn when the rule is on', () {
       var s = position([
         human(0, pieces: [10, b, b, b]),
@@ -337,13 +351,70 @@ void main() {
       expect(legalMoves(column([51, 51, 52, b]), 3).any((m) => m.isHomeKick), isFalse);
     });
 
-    test('your own lets you through', () {
-      final s = position([
-        human(0, pieces: [5, 7, 7, b]),
-        human(1),
-      ]);
-      expect(targets(legalMoves(s, 5)), contains((0, 10)));
-      expect(targets(legalMoves(s, 2)), contains((0, 7)));
+    group('of your own', () {
+      GameState own(List<int> pieces, {RuleSet rules = const RuleSet(startAssist: false)}) =>
+          position([human(0, pieces: pieces), human(1)], rules: rules);
+      List<int> movers(GameState s, int roll) => [for (final m in legalMoves(s, roll)) m.piece];
+
+      test("can be joined, but your other pieces can't pass it", () {
+        final s = own([5, 7, 7, b]);
+        expect(targets(legalMoves(s, 2)), contains((0, 7)));
+        expect(movers(s, 1), [0, 1, 2]);
+        expect(movers(s, 5), [1, 2], reason: 'its own pieces move off freely');
+      });
+
+      test('one piece alone stops nothing', () {
+        expect(movers(own([5, 7, b, b]), 5), [0, 1]);
+      });
+
+      test('can be joined coming out of base', () {
+        expect(targets(legalMoves(own([0, 0, b, b]), 6)), containsAll([(2, 0), (3, 0)]));
+      });
+
+      test("can't be passed in the home column, on the way home", () {
+        expect(movers(own([51, 53, 53, b]), 5), isEmpty);
+        expect(movers(own([51, 53, h, b]), 5), [0]);
+      });
+
+      test("can't be passed backwards to kick", () {
+        // Colour 1's 46 is ring 7.
+        List<LegalMove> back(List<int> mine) => [
+          ...legalMoves(
+            position([
+              human(0, pieces: mine),
+              human(1, pieces: [46, b, b, b]),
+            ]),
+            3,
+          ).where((m) => m.isBackward),
+        ];
+        expect(back([10, 9, b, b]), hasLength(1));
+        expect(back([10, 9, 9, b]), isEmpty);
+      });
+
+      test("lets you through with the rule off, and in games saved before it", () {
+        const off = RuleSet(startAssist: false, wallsStopOwn: false);
+        expect(movers(own([5, 7, 7, b], rules: off), 5), [0, 1, 2]);
+        final json = own([5, 7, 7, b]).toJson();
+        final old = GameState.fromJson({
+          ...json,
+          'rules': {...json['rules']! as Map<String, Object?>}..remove('wallsStopOwn'),
+        });
+        expect(movers(old, 5), [0, 1, 2]);
+        expect(movers(GameState.fromJson(json), 5), [1, 2]);
+      });
+
+      test("shields what's beyond it from the pieces behind", () {
+        // Colour 0's 10 is colour 1's 49.
+        int threats(List<int> theirs) => AiPlayer.threats(
+          position([
+            human(0, pieces: [10, b, b, b]),
+            human(1, pieces: theirs),
+          ], rules: const RuleSet(startAssist: false, backwardCaptures: false)),
+          10,
+        );
+        expect(threats([45, 47, b, b]), 2);
+        expect(threats([45, 47, 47, b]), 2, reason: 'the two in the wall, not the one behind');
+      });
     });
 
     test('only with stacking on', () {

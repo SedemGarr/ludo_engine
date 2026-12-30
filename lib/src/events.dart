@@ -1,3 +1,4 @@
+import 'json.dart';
 import 'moves.dart';
 
 /// What happened, in order. The UI plays these back as animations and
@@ -11,14 +12,15 @@ sealed class GameEvent {
 
   /// Reads an event written by [toJson].
   ///
-  /// Throws a [FormatException] for an unknown `type`.
+  /// Throws a [FormatException] for an unknown `type`, or a field that's
+  /// missing or of the wrong kind.
   factory GameEvent.fromJson(Map<String, Object?> json) {
-    int i(String key) => json[key] as int;
+    int i(String key) => readInt(json, key);
     return switch (json['type']) {
       'rolled' => Rolled(
         seat: i('seat'),
         value: i('value'),
-        assisted: json['assisted'] as bool? ?? false,
+        assisted: readBool(json, 'assisted', or: false),
       ),
       'rollAgain' => RollAgain(seat: i('seat')),
       'noMoves' => NoMoves(seat: i('seat')),
@@ -28,15 +30,15 @@ sealed class GameEvent {
         piece: i('piece'),
         from: i('from'),
         to: i('to'),
-        hops: List<int>.unmodifiable(json['hops'] as List<Object?>? ?? const []),
-        backward: json['backward'] as bool? ?? false,
-        roll: json['roll'] as int?,
+        hops: readInts(json, 'hops'),
+        backward: readBool(json, 'backward', or: false),
+        roll: readIntOrNull(json, 'roll'),
       ),
       'captured' => Captured(
         by: i('by'),
         victim: PieceRef(i('seat'), i('piece')),
         from: i('from'),
-        side: json['side'] as bool? ?? false,
+        side: readBool(json, 'side', or: false),
       ),
       'labourStarted' => LabourStarted(labourer: i('labourer'), boss: i('boss')),
       'labourRoll' => LabourRoll(labourer: i('labourer'), boss: i('boss'), value: i('value')),
@@ -44,10 +46,11 @@ sealed class GameEvent {
       'reachedHome' => ReachedHome(seat: i('seat'), piece: i('piece')),
       'playerFinished' => PlayerFinished(seat: i('seat'), place: i('place')),
       'passed' => Passed(seat: i('seat')),
-      'turnChanged' => TurnChanged(seat: i('seat'), extraTurn: json['extraTurn'] as bool? ?? false),
-      'gameEnded' => GameEnded(
-        finishOrder: List<int>.unmodifiable(json['finishOrder'] as List<Object?>),
+      'turnChanged' => TurnChanged(
+        seat: i('seat'),
+        extraTurn: readBool(json, 'extraTurn', or: false),
       ),
+      'gameEnded' => GameEnded(finishOrder: asInts(json['finishOrder'], 'finishOrder')),
       final type => throw FormatException('Unknown event type: $type'),
     };
   }

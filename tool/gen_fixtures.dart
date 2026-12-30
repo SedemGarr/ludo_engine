@@ -20,9 +20,31 @@ const scenarios = <String, RuleSet>{
     endWhenHumansDone: false,
   ),
   'no_backward': RuleSet(backwardCaptures: false, startAssist: false),
+  // As games ran before 0.8, which those saved then still do: a wall lets its
+  // own player's pieces past.
+  'own_walls_open': RuleSet(wallsStopOwn: false),
   // As games ran before 0.4: no walls, and each six moved before the next roll.
   'one_by_one': RuleSet(stacking: false, bankSixes: false),
   'ghana': RuleSet(sideKicks: true, homeKicks: true, labourers: true),
+  // Two against two, always four players.
+  'teams': RuleSet(teams: true),
+  'teams_ghana': RuleSet(
+    teams: true,
+    sideKicks: true,
+    homeKicks: true,
+    labourers: true,
+    catchUpAssist: true,
+    extraTurnOnCapture: true,
+  ),
+  // A partner's piece can block a start, where a catch-up six is no use.
+  'teams_catch_up': RuleSet(
+    teams: true,
+    stacking: false,
+    catchUpAssist: true,
+    bankSixes: false,
+    extraTurnOnHome: true,
+  ),
+  'teams_hardcore': RuleSet(teams: true, hardcoreAi: true, extraTurnOnHome: true),
 };
 
 Map<String, Object?> record(String name, RuleSet rules, int seed, int players) {
@@ -61,7 +83,8 @@ void main() {
   final dir = Directory('fixtures')..createSync();
   var count = 0;
   for (final MapEntry(key: name, value: rules) in scenarios.entries) {
-    for (final (seed, players) in [(1, 2), (2, 3), (3, 4)]) {
+    final games = rules.teams ? [(1, 4), (2, 4), (3, 4)] : [(1, 2), (2, 3), (3, 4)];
+    for (final (seed, players) in games) {
       final fixture = record(name, rules, seed, players);
       File('${dir.path}/${name}_${players}p_seed$seed.json').writeAsStringSync(jsonEncode(fixture));
       count++;
