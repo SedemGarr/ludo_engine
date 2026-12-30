@@ -18,6 +18,8 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed .
       - run: dart analyze --fatal-infos
       - run: dart test
+      # Compiled to JavaScript, as in a web app, where numbers are doubles.
+      - run: dart test -p node
       # The fixtures are shared with Simple Ludo's TypeScript engine; a rules
       # change must regenerate them, so make sure that's been done.
       - run: dart run tool/gen_fixtures.dart && git diff --exit-code fixtures

@@ -1,3 +1,5 @@
+import 'json.dart';
+
 /// House rules, chosen by the host when the game is set up.
 final class RuleSet {
   /// Start cells and the cell 8 steps after each are safe from capture.
@@ -23,7 +25,8 @@ final class RuleSet {
   /// Each player's first roll is a six.
   final bool startAssist;
 
-  /// With no pieces in play, the next roll is a six.
+  /// With no pieces in play, the next roll is a six, as long as it can bring
+  /// one out.
   final bool catchUpAssist;
 
   /// Capturing a piece earns another roll.
@@ -154,9 +157,11 @@ final class RuleSet {
   };
 
   /// Missing keys fall back to the defaults, so older saves still load.
+  ///
+  /// Throws a [FormatException] for a value that isn't true or false.
   factory RuleSet.fromJson(Map<String, Object?> json) {
     const d = RuleSet();
-    bool read(String key, bool fallback) => json[key] as bool? ?? fallback;
+    bool read(String key, bool fallback) => readBool(json, key, or: fallback);
     return RuleSet(
       safeSquares: read('safeSquares', d.safeSquares),
       threeSixesForfeit: read('threeSixesForfeit', d.threeSixesForfeit),

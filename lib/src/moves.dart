@@ -1,4 +1,5 @@
 import 'geometry.dart';
+import 'json.dart';
 import 'state.dart';
 
 /// How a [LegalMove] moves its piece: out of base onto its start square,
@@ -38,9 +39,10 @@ final class PieceRef {
   /// This reference as JSON.
   Map<String, Object?> toJson() => {'seat': seat, 'piece': piece};
 
-  /// Reads a reference written by [toJson].
+  /// Reads a reference written by [toJson]. Throws a [FormatException] if it
+  /// can't be.
   factory PieceRef.fromJson(Map<String, Object?> json) =>
-      PieceRef(json['seat'] as int, json['piece'] as int);
+      PieceRef(readInt(json, 'seat'), readInt(json, 'piece'));
 }
 
 /// A move the current player may make with a roll. Pass its [piece], [to] and

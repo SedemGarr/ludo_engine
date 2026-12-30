@@ -1,3 +1,12 @@
+## 0.9.1
+
+- **Fix:** `catchUpAssist` could hold up a game for ever. With `bankSixes` and `threeSixesForfeit` off, a player with nothing in play and their start blocked was given sixes they couldn't use, each earning another. The six now comes only when it can bring a piece out; otherwise the die decides.
+- **Fix:** `SeededRng` gives the same numbers compiled to JavaScript as it does everywhere else. Before, a seeded game on the web was a different game. CI runs the tests both ways.
+- **Change:** every `fromJson` throws a `FormatException` for malformed input, where most threw a `TypeError`. `GameState.fromJson` and `Seat.fromJson` also refuse what can't be played (a colour, piece, die or turn out of range) and states saved by a newer version of the format. `AiWeights.fromJson` ignores values that aren't numbers.
+- **Fix:** `GameState.seats` can't be changed in place after an action or a load, as it already couldn't in a new game.
+- **New:** `Progress.isValid`.
+- The tests play random mixes of house rules. Fixtures have a new `teams_catch_up` set; the others are unchanged.
+
 ## 0.9.0
 
 - **New:** two against two, `RuleSet.teams`, off by default and for four players. Partners sit opposite each other. They can't kick each other, share squares, and go through each other's walls (two pieces of different partners don't make one). A player with every piece home moves their partner's with their rolls: moves still come from `actor`, and `movingSeat` says whose pieces they move. The first pair to bring all eight home wins and ends the game.

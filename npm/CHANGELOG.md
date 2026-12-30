@@ -2,6 +2,12 @@
 
 Minor versions match the [ludo_engine](https://pub.dev/packages/ludo_engine) Dart package: 0.4.x of either plays by the same rules.
 
+## 0.9.1
+
+- **Fix:** `catchUpAssist` could hold up a game for ever. With `bankSixes` and `threeSixesForfeit` off, a player with nothing in play and their start blocked was given sixes they couldn't use, each earning another. The six now comes only when it can bring a piece out; otherwise the die decides.
+- **Change:** `normalizeState` throws a `RangeError` for a state that can't be played (a colour, piece, die or turn out of range), or that a newer version of the format saved. `SCHEMA_VERSION` and `isValidProgress` are new.
+- Fixtures have a new `teams_catch_up` set.
+
 ## 0.9.0
 
 - **New:** two against two, `RuleSet.teams`, off by default and for four players. Partners sit opposite each other. They can't kick each other, share squares, and go through each other's walls (two pieces of different partners don't make one). A player with every piece home moves their partner's with their rolls: moves still come from `actor`, and `movingSeat` says whose pieces they move. The first pair to bring all eight home wins and ends the game.

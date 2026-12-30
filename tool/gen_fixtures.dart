@@ -36,6 +36,14 @@ const scenarios = <String, RuleSet>{
     catchUpAssist: true,
     extraTurnOnCapture: true,
   ),
+  // A partner's piece can block a start, where a catch-up six is no use.
+  'teams_catch_up': RuleSet(
+    teams: true,
+    stacking: false,
+    catchUpAssist: true,
+    bankSixes: false,
+    extraTurnOnHome: true,
+  ),
   'teams_hardcore': RuleSet(teams: true, hardcoreAi: true, extraTurnOnHome: true),
 };
 

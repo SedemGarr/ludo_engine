@@ -1,3 +1,5 @@
+import 'json.dart';
+
 /// What a player asks to do. [seat] is checked against whose turn it is.
 sealed class GameAction {
   /// Index into [GameState.seats] of the player acting.
@@ -11,16 +13,18 @@ sealed class GameAction {
 
   /// Reads an action written by [toJson].
   ///
-  /// Throws a [FormatException] for an unknown `type`.
+  /// Throws a [FormatException] for an unknown `type`, or a field that's
+  /// missing or isn't a whole number. Whether the action is legal is for
+  /// [Engine.apply] to say.
   factory GameAction.fromJson(Map<String, Object?> json) {
-    final seat = json['seat'] as int;
+    final seat = readInt(json, 'seat');
     return switch (json['type']) {
       'roll' => RollAction(seat),
       'move' => MoveAction(
         seat,
-        piece: json['piece'] as int,
-        to: json['to'] as int,
-        roll: json['roll'] as int?,
+        piece: readInt(json, 'piece'),
+        to: readInt(json, 'to'),
+        roll: readIntOrNull(json, 'roll'),
       ),
       'pass' => PassAction(seat),
       final type => throw FormatException('Unknown action type: $type'),

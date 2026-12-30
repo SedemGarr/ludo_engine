@@ -45,14 +45,18 @@ A turn has two steps. In the `roll` phase the player rolls; in the `move` phase 
 ```js
 import { actor, apply, cryptoRng, currentMoves } from '@wayyyoutgames/ludo-engine';
 
-// Roll. A six is kept, and the phase stays 'roll' to roll again.
-while (state.phase === 'roll') {
-  state = apply(state, { type: 'roll', seat: state.turn }, cryptoRng).state;
+// Roll. A six is kept, and the phase stays 'roll' to roll again. If no move is
+// possible, the turn passes to the next player.
+const player = state.turn;
+while (state.phase === 'roll' && state.turn === player) {
+  state = apply(state, { type: 'roll', seat: player }, cryptoRng).state;
 }
 
 // Choose. Each move has the roll it spends.
-const { piece, to, roll } = currentMoves(state)[0];
-state = apply(state, { type: 'move', seat: actor(state), piece, to, roll }, cryptoRng).state;
+if (state.phase === 'move') {
+  const { piece, to, roll } = currentMoves(state)[0];
+  state = apply(state, { type: 'move', seat: actor(state), piece, to, roll }, cryptoRng).state;
+}
 ```
 
 - When a roll leaves no legal move, the engine says so with a `noMoves` event and passes the turn on by itself.
@@ -75,7 +79,7 @@ Pass the ones you want to `newGame`. The rest are as in `DEFAULT_RULES`, the com
 | `exactRollHome` | on | Reaching home needs the exact number; when off, overshooting lands home |
 | `backwardCaptures` | on | A piece may move backwards, but only to capture |
 | `startAssist` | on | Each player's first roll is a six |
-| `catchUpAssist` | off | With no pieces in play, the next roll is a six |
+| `catchUpAssist` | off | With no pieces in play, the next roll is a six, as long as it can bring one out |
 | `extraTurnOnCapture` | off | Capturing earns another roll |
 | `extraTurnOnHome` | off | Bringing a piece home earns another roll |
 | `bankSixes` | on | A six is kept and rolled again before moving; the rolls are then spent in any order, on any pieces |
@@ -104,7 +108,7 @@ A piece can also be at -1 after a backward capture, and above 1000 with `homeKic
 
 ## Saving and online play
 
-A state is plain JSON. Save it as it is, and read it back with `normalizeState`, which fills in anything your database dropped or that was added since.
+A state is plain JSON. Save it as it is, and read it back with `normalizeState`, which fills in anything your database dropped or that was added since, and throws a `RangeError` if what's left can't be played.
 
 Each action raises the state's `seq` by one. Send it along with each action and reject any that don't match, and players can never act on an out-of-date board. On a server, roll with `cryptoRng` and never let players send their own dice.
 

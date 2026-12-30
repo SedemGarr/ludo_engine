@@ -216,6 +216,20 @@ void main() {
       expect((r.events.first as Rolled).value, 6);
     });
 
+    test('catch-up assist leaves the die alone when the start is blocked', () {
+      // Colour 2's 26 is colour 0's start: a wall there keeps colour 0 in.
+      GameState at(int progress) => position([
+        human(0),
+        human(2, pieces: [progress, progress, b, b]),
+      ], rules: const RuleSet(startAssist: false, catchUpAssist: true, bankSixes: false));
+      final blocked = Engine.apply(at(26), const RollAction(0), rolls([3]));
+      expect((blocked.events.first as Rolled).assisted, isFalse);
+      expect(blocked.state.turn, 1);
+
+      final open = Engine.apply(at(25), const RollAction(0), rolls([]));
+      expect((open.events.first as Rolled).assisted, isTrue);
+    });
+
     test('three sixes forfeits the turn when the rule is on', () {
       var s = position([
         human(0, pieces: [10, b, b, b]),

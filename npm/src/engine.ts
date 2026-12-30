@@ -167,13 +167,16 @@ function roll(s: GameState, rng: LudoRng, events: GameEvent[]): void {
   const seat = s.seats[s.turn];
   const boss = s.rules.labourers ? s.labour?.[s.turn] : undefined;
   const moving = s.seats[movingSeat(s)];
+  // No catch-up help for a player whose start is blocked: a six they can't
+  // use would earn another, for ever.
   const assisted =
     (s.rules.startAssist && seat.stats.rolls === 0) ||
     (s.rules.catchUpAssist &&
       boss === undefined &&
       !s.bank &&
       !hasPiecesInPlay(moving) &&
-      moving.pieces.includes(Progress.base));
+      moving.pieces.includes(Progress.base) &&
+      legalMoves(s, 6).length > 0);
   const value = assisted ? 6 : rng.nextInt(6) + 1;
   const sixes = value === 6 ? s.consecutiveSixes + 1 : 0;
 

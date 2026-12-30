@@ -1,6 +1,6 @@
 // Port of lib/src/rules.dart and lib/src/state.dart. Everything here is plain
 // JSON, in the shapes the Dart engine's toJson writes and fromJson reads.
-import { Progress, effective, isInPlay } from './geometry.js';
+import { COLOURS, Progress, effective, isInPlay, isValidProgress } from './geometry.js';
 
 /** House rules, chosen by the host when the game is set up. */
 export interface RuleSet {
@@ -18,7 +18,7 @@ export interface RuleSet {
   backwardCaptures: boolean;
   /** Each player's first roll is a six. */
   startAssist: boolean;
-  /** With no pieces in play, the next roll is a six. */
+  /** With no pieces in play, the next roll is a six, as long as it can bring one out. */
   catchUpAssist: boolean;
   /** Capturing a piece earns another roll. */
   extraTurnOnCapture: boolean;
@@ -262,9 +262,62 @@ export function activeSeats(state: GameState): number[] {
   return out;
 }
 
+/** The format's version, as {@link GameState.v}. */
+export const SCHEMA_VERSION = 1;
+
+/** Throws unless a state is a game that can be played on. */
+function check(s: GameState): void {
+  const whole = (name: string, value: unknown, min: number, max = Infinity) => {
+    if (!Number.isInteger(value) || (value as number) < min || (value as number) > max) {
+      throw new RangeError(`${name} is not a number it can be: ${value}`);
+    }
+  };
+  whole('v', s.v, 1);
+  if (s.v > SCHEMA_VERSION) throw new RangeError(`Saved by a newer version of the format: ${s.v}`);
+  for (const rule of Object.keys(DEFAULT_RULES) as (keyof RuleSet)[]) {
+    if (typeof s.rules[rule] !== 'boolean') throw new RangeError(`${rule} should be true or false: ${s.rules[rule]}`);
+  }
+  if (s.seats.length < 2 || s.seats.length > COLOURS) throw new RangeError('A game needs 2 to 4 seats');
+  if (s.rules.teams && s.seats.length !== 4) throw new RangeError('Two against two needs 4 seats');
+  s.seats.forEach((seat, i) => {
+    whole('colour', seat.colour, 0, COLOURS - 1);
+    if (i > 0 && seat.colour <= s.seats[i - 1].colour) {
+      throw new RangeError('Seats should have different colours, in order');
+    }
+    if (seat.pieces.length !== 4 || !seat.pieces.every(isValidProgress)) {
+      throw new RangeError(`pieces should be four places on the board: ${seat.pieces}`);
+    }
+    if (!Object.hasOwn(BASELINE, seat.personality)) throw new RangeError(`Unknown personality: ${seat.personality}`);
+    whole('reputation', seat.reputation, -Infinity);
+  });
+  const last = s.seats.length - 1;
+  whole('turn', s.turn, 0, last);
+  if (!['roll', 'move', 'ended'].includes(s.phase)) throw new RangeError(`Unknown phase: ${s.phase}`);
+  if (s.die !== null) whole('die', s.die, 1, 6);
+  else if (s.phase === 'move') throw new RangeError('No die to move with');
+  whole('consecutiveSixes', s.consecutiveSixes, 0);
+  whole('seq', s.seq, 0);
+  for (const seat of s.finishOrder) whole('finishOrder', seat, 0, last);
+  if (new Set(s.finishOrder).size !== s.finishOrder.length) throw new RangeError('A seat finished twice');
+  for (const [labourer, boss] of Object.entries(s.labour ?? {})) {
+    whole('labour', Number(labourer), 0, last);
+    whole('labour', boss, 0, last);
+  }
+  if (s.mover !== undefined) whole('mover', s.mover, 0, last);
+  for (const roll of s.bank ?? []) whole('bank', roll, 1, 6);
+  for (const [piece, rolls] of Object.entries(s.benched ?? {})) {
+    whole('benched', Number(piece), 0, 3);
+    for (const roll of rolls) whole('benched', roll, 1, 6);
+  }
+}
+
 /**
  * Reads a saved state. Fills in what some databases drop (empty arrays, nulls)
  * and anything added since it was saved, so it reads back as it was written.
+ *
+ * Throws a RangeError if it was written by a newer version of the format, or
+ * isn't a game that can be played on. That catches damaged saves, not
+ * cheating: keep the real state on the server.
  */
 export function normalizeState(raw: unknown): GameState {
   const json = (raw ?? {}) as Partial<GameState> & { seats?: Partial<Seat>[] };
@@ -298,5 +351,6 @@ export function normalizeState(raw: unknown): GameState {
   if (json.benched && Object.keys(json.benched).length > 0) {
     state.benched = Object.fromEntries(Object.entries(json.benched).map(([k, v]) => [k, [...v]]));
   }
+  check(state);
   return state;
 }

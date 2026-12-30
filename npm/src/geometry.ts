@@ -35,6 +35,12 @@ export const effective = (p: number): number => (isRaid(p) ? raidEntry(p) - raid
 
 /** Whether progress `p` is on the shared ring, where pieces can meet. */
 export const isOnRing = (p: number): boolean => p >= Progress.furthestBehind && p <= Progress.lastRing;
+/** Whether `p` is a progress a piece can have. */
+export const isValidProgress = (p: number): boolean =>
+  Number.isInteger(p) &&
+  (p === Progress.base ||
+    (p >= Progress.furthestBehind && p <= Progress.home) ||
+    (isRaid(p) && isOnRing(raidEntry(p)) && raidDepth(p) >= 1 && raidDepth(p) <= 5));
 /** Whether progress `p` is out of base and not yet home. */
 export const isInPlay = (p: number): boolean =>
   isRaid(p) || (p >= Progress.furthestBehind && p < Progress.home);

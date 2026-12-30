@@ -118,14 +118,17 @@ abstract final class Engine {
     final seat = state.current;
     final boss = rules.labourers ? state.labour[state.turn] : null;
     final moving = state.seats[state.movingSeat];
-    // A labourer has to earn their own six: no catch-up help.
+    // A labourer has to earn their own six: no catch-up help. Nor is there any
+    // for a player whose start is blocked: a six they can't use would earn
+    // another, for ever.
     final assisted =
         (rules.startAssist && seat.stats.rolls == 0) ||
         (rules.catchUpAssist &&
             boss == null &&
             state.bank.isEmpty &&
             !moving.hasPiecesInPlay &&
-            moving.pieces.contains(Progress.base));
+            moving.pieces.contains(Progress.base) &&
+            legalMoves(state, 6).isNotEmpty);
     final value = assisted ? 6 : rng.nextInt(6) + 1;
     final sixes = value == 6 ? state.consecutiveSixes + 1 : 0;
 

@@ -41,19 +41,23 @@ A turn has two steps. In `Phase.roll` the current player rolls; in `Phase.move` 
 
 ```dart
 // Roll. The engine asks rng for the die, unless a house rule decides it.
-// A six is kept, and the phase stays Phase.roll to roll again.
-while (state.phase == Phase.roll) {
-  state = Engine.apply(state, RollAction(state.turn), rng).state;
+// A six is kept, and the phase stays Phase.roll to roll again. If no move is
+// possible, the turn passes to the next player.
+final player = state.turn;
+while (state.phase == Phase.roll && state.turn == player) {
+  state = Engine.apply(state, RollAction(player), rng).state;
 }
 
 // Choose. Engine.currentMoves lists what the rolls in hand (state.dice)
 // allow, each with the roll it spends.
-final move = Engine.currentMoves(state).first;
-state = Engine.apply(
-  state,
-  MoveAction(state.actor, piece: move.piece, to: move.to, roll: move.roll),
-  rng,
-).state;
+if (state.phase == Phase.move) {
+  final move = Engine.currentMoves(state).first;
+  state = Engine.apply(
+    state,
+    MoveAction(state.actor, piece: move.piece, to: move.to, roll: move.roll),
+    rng,
+  ).state;
+}
 ```
 
 When a roll leaves no legal move, the engine says so with a `NoMoves` event and passes the turn on by itself. An action out of turn or against the rules throws `IllegalActionException`, so a server can apply players' actions as they come.
@@ -88,7 +92,7 @@ The board is the classic 15 × 15 cross, with four colours, 0 to 3, starting 13 
 | `exactRollHome` | on | Reaching home needs the exact number; when off, overshooting lands home |
 | `backwardCaptures` | on | A piece may move backwards, but only to capture |
 | `startAssist` | on | Each player's first roll is a six |
-| `catchUpAssist` | off | With no pieces in play, the next roll is a six |
+| `catchUpAssist` | off | With no pieces in play, the next roll is a six, as long as it can bring one out |
 | `extraTurnOnCapture` | off | Capturing earns another roll |
 | `extraTurnOnHome` | off | Bringing a piece home earns another roll |
 | `bankSixes` | on | A six is kept and rolled again before moving; the rolls are then spent in any order, on any pieces. A piece that kicks can't spend the rest on itself |
@@ -124,13 +128,13 @@ When a player leaves an online game, `Engine.aiTakeover(state, seat)` hands thei
 
 `Engine.apply` returns a `StepResult` with the new `state` and the `events` that led there, in order:
 
-`Rolled`, `RollAgain`, `NoMoves`, `Forfeited`, `Moved` (with the cells hopped through), `Captured`, `ReachedHome`, `PlayerFinished`, `Passed`, `TurnChanged` and `GameEnded`.
+`Rolled`, `RollAgain`, `NoMoves`, `Forfeited`, `Moved` (with the cells hopped through), `Captured`, `ReachedHome`, `PlayerFinished`, `Passed`, `TurnChanged` and `GameEnded`, plus `LabourStarted`, `LabourRoll` and `LabourEnded` with `labourers`.
 
 Play them back one after another to animate a turn. Every event has `toJson` and `GameEvent.fromJson`, so a server can send them to players.
 
 ## Saving and sending games
 
-`GameState`, `Seat`, `RuleSet`, `GameAction` and `GameEvent` all have `toJson` and `fromJson`. A state's `seq` goes up with every action: send the `seq` you acted on with each action and reject any that don't match, and players can never act on an out-of-date board.
+`GameState`, `Seat`, `RuleSet`, `GameAction` and `GameEvent` all have `toJson` and `fromJson`. Reading throws a `FormatException` for anything malformed, and for a state saved by a newer version of the format. A state's `seq` goes up with every action: send the `seq` you acted on with each action and reject any that don't match, and players can never act on an out-of-date board.
 
 ## In JavaScript and TypeScript
 

@@ -16,7 +16,10 @@ final class SeededRng implements LudoRng {
   /// this value carries on where this one is.
   int get state => _state;
 
-  static int _imul(int a, int b) => (a * b) & 0xFFFFFFFF;
+  /// The low 32 bits of [a] × [b]. In halves, as the whole product is too big
+  /// for the numbers Dart has when compiled to JavaScript.
+  static int _imul(int a, int b) =>
+      ((a & 0xFFFF) * b + ((((a >>> 16) * b) & 0xFFFF) << 16)) & 0xFFFFFFFF;
 
   /// The next number in the sequence, from 0 to 2³² − 1.
   int nextUint32() {

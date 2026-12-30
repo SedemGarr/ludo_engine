@@ -179,11 +179,14 @@ final class AiWeights {
     'casualPower': casualPower,
   };
 
-  /// Reads weights written by [toJson]. Missing keys keep their defaults and
-  /// unknown ones are ignored, so a partial set from Remote Config is fine.
+  /// Reads weights written by [toJson]. Keys that are missing or aren't numbers
+  /// keep their defaults and unknown ones are ignored, so a partial set from Remote Config is fine.
   factory AiWeights.fromJson(Map<String, Object?> json) {
     const d = AiWeights();
-    int read(String key, int fallback) => (json[key] as num?)?.toInt() ?? fallback;
+    int read(String key, int fallback) => switch (json[key]) {
+      final num n when n.isFinite => n.toInt(),
+      _ => fallback,
+    };
     return AiWeights(
       progress: read('progress', d.progress),
       leaveBase: read('leaveBase', d.leaveBase),
