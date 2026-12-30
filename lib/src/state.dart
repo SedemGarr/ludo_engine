@@ -288,6 +288,7 @@ final class GameState {
   final int consecutiveSixes;
 
   /// Seat indices in the order they finished. Complete once [Phase.ended].
+  /// With [RuleSet.teams], empty until then: the winning pair, then the other.
   final List<int> finishOrder;
 
   /// Bumped on every action, so the server can reject stale ones.
@@ -329,6 +330,31 @@ final class GameState {
   /// The seat to act now: [turn], except when it moves with a labourer's
   /// roll. Moves and passes come from this seat.
   int get actor => mover ?? turn;
+
+  /// The seat opposite [seat], who plays with them, with [RuleSet.teams].
+  /// Otherwise null.
+  int? partnerOf(int seat) => rules.teams && seats.length == 4 ? (seat + 2) % 4 : null;
+
+  /// Whether [a] and [b] are the same player or partners.
+  bool sameSide(int a, int b) => a == b || partnerOf(a) == b;
+
+  /// The seat whose pieces the next move moves: [actor]'s own, or with
+  /// [RuleSet.teams] and all of those home, their partner's.
+  int get movingSeat {
+    final partner = partnerOf(actor);
+    return partner != null && current.hasFinished ? partner : actor;
+  }
+
+  /// The seats that won, once the game [isOver]: one, or two partners.
+  Set<int> get winners => isOver ? finishOrder.take(rules.teams ? 2 : 1).toSet() : const {};
+
+  /// Where [seat] came, 1 for first, or null before then. Partners share a
+  /// place, so it's 1 or 2 with [RuleSet.teams].
+  int? placeOf(int seat) {
+    final i = finishOrder.indexOf(seat);
+    if (i < 0) return null;
+    return rules.teams ? i ~/ 2 + 1 : i + 1;
+  }
 
   /// The player to act ([actor]).
   Seat get current => seats[actor];

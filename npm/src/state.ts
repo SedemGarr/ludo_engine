@@ -38,6 +38,12 @@ export interface RuleSet {
   labourers: boolean;
   /** A six is kept and the die rolled again before anything moves. */
   bankSixes: boolean;
+  /**
+   * Two against two, for four players. Partners sit opposite each other, can't kick each other and go
+   * through each other's walls. Someone with every piece home moves their partner's with their rolls,
+   * and the first pair to bring all eight home wins. `endWhenHumansDone` does nothing then.
+   */
+  teams: boolean;
 }
 
 /** The commonest way to play. */
@@ -59,6 +65,7 @@ export const DEFAULT_RULES: RuleSet = {
   homeKicks: false,
   labourers: false,
   bankSixes: true,
+  teams: false,
 };
 
 /** How a computer player treats other players' pieces. */
@@ -130,7 +137,10 @@ export interface GameState {
   die: number | null;
   /** Sixes the current player has rolled in a row this turn. */
   consecutiveSixes: number;
-  /** Seat indices in the order they finished. Complete once the game has ended. */
+  /**
+   * Seat indices in the order they finished. Complete once the game has ended.
+   * With teams, empty until then: the winning pair, then the other.
+   */
   finishOrder: number[];
   /** Goes up with every action, so a server can reject stale ones. */
   seq: number;
@@ -156,6 +166,31 @@ export const dice = (state: GameState): number[] => [
 
 /** The seat to act now: the turn's, unless it moves with a labourer's roll. */
 export const actor = (state: GameState): number => state.mover ?? state.turn;
+
+/** The seat opposite `seat`, who plays with them, with teams. Otherwise null. */
+export const partnerOf = (state: GameState, seat: number): number | null =>
+  state.rules.teams && state.seats.length === 4 ? (seat + 2) % 4 : null;
+
+/** Whether `a` and `b` are the same player or partners. */
+export const sameSide = (state: GameState, a: number, b: number): boolean => a === b || partnerOf(state, a) === b;
+
+/** The seat whose pieces the next move moves: the actor's own, or with teams and all of those home, their partner's. */
+export function movingSeat(state: GameState): number {
+  const player = actor(state);
+  const partner = partnerOf(state, player);
+  return partner !== null && hasFinished(state.seats[player]) ? partner : player;
+}
+
+/** The seats that won, once the game is over: one, or two partners. */
+export const winners = (state: GameState): number[] =>
+  state.phase === 'ended' ? state.finishOrder.slice(0, state.rules.teams ? 2 : 1) : [];
+
+/** Where `seat` came, 1 for first, or null before then. Partners share a place, so it's 1 or 2 with teams. */
+export function placeOf(state: GameState, seat: number): number | null {
+  const i = state.finishOrder.indexOf(seat);
+  if (i < 0) return null;
+  return state.rules.teams ? Math.floor(i / 2) + 1 : i + 1;
+}
 
 /** Stats at the start of a game. */
 export const emptyStats = (): SeatStats => ({

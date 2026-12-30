@@ -134,17 +134,19 @@ Map<int, List<PieceRef>> _occupants(GameState state) {
   for (final MapEntry(key: cell, value: refs) in occupants.entries) {
     for (var s = 0; s < state.seats.length; s++) {
       if (s == seatIndex && !state.rules.wallsStopOwn) continue;
+      if (s == state.partnerOf(seatIndex)) continue;
       if (refs.where((r) => r.seat == s).length > 1) (s == seatIndex ? own : theirs).add(cell);
     }
   }
   return (theirs: theirs, own: own);
 }
 
-/// Every move the acting player ([GameState.actor]) may make with [roll].
+/// Every move the acting player ([GameState.actor]) may make with [roll], with
+/// the pieces of [GameState.movingSeat].
 /// The one place move legality is decided.
 List<LegalMove> legalMoves(GameState state, int roll) {
   final rules = state.rules;
-  final seatIndex = state.actor;
+  final seatIndex = state.movingSeat;
   final seat = state.seats[seatIndex];
   final colour = seat.colour;
   final occupants = _occupants(state);
@@ -155,7 +157,7 @@ List<LegalMove> legalMoves(GameState state, int roll) {
 
   List<PieceRef> opponentsOn(int cell) => [
     for (final ref in occupants[cell] ?? const <PieceRef>[])
-      if (ref.seat != seatIndex) ref,
+      if (!state.sameSide(seatIndex, ref.seat)) ref,
   ];
 
   /// What landing at [to] kicks, and where the piece ends up (across the
@@ -165,7 +167,11 @@ List<LegalMove> legalMoves(GameState state, int roll) {
     if (to == Progress.home) return none;
     final cell = BoardGeometry.cellOf(colour, to);
     final here = occupants[cell] ?? const <PieceRef>[];
-    if (!rules.stacking && here.any((r) => r.seat == seatIndex && r.piece != movingPiece)) {
+    if (!rules.stacking &&
+        here.any(
+          (r) =>
+              state.sameSide(seatIndex, r.seat) && !(r.seat == seatIndex && r.piece == movingPiece),
+        )) {
       return null;
     }
 

@@ -62,6 +62,12 @@ final class RuleSet {
   /// order, on any pieces. When off, each six is moved before the next roll.
   final bool bankSixes;
 
+  /// Two against two, for four players. Partners sit opposite each other. They
+  /// can't kick each other, and go through each other's walls. Someone with
+  /// every piece home moves their partner's with their rolls, and the first
+  /// pair to bring all eight home wins. [endWhenHumansDone] does nothing then.
+  final bool teams;
+
   /// House rules. The defaults are the commonest way to play.
   const RuleSet({
     this.safeSquares = false,
@@ -81,6 +87,7 @@ final class RuleSet {
     this.homeKicks = false,
     this.labourers = false,
     this.bankSixes = true,
+    this.teams = false,
   });
 
   /// These rules with the given ones changed.
@@ -102,6 +109,7 @@ final class RuleSet {
     bool? homeKicks,
     bool? labourers,
     bool? bankSixes,
+    bool? teams,
   }) => RuleSet(
     safeSquares: safeSquares ?? this.safeSquares,
     threeSixesForfeit: threeSixesForfeit ?? this.threeSixesForfeit,
@@ -120,6 +128,7 @@ final class RuleSet {
     homeKicks: homeKicks ?? this.homeKicks,
     labourers: labourers ?? this.labourers,
     bankSixes: bankSixes ?? this.bankSixes,
+    teams: teams ?? this.teams,
   );
 
   /// These rules as JSON, keyed by field name.
@@ -141,6 +150,7 @@ final class RuleSet {
     'homeKicks': homeKicks,
     'labourers': labourers,
     'bankSixes': bankSixes,
+    'teams': teams,
   };
 
   /// Missing keys fall back to the defaults, so older saves still load.
@@ -165,6 +175,7 @@ final class RuleSet {
       homeKicks: read('homeKicks', d.homeKicks),
       labourers: read('labourers', d.labourers),
       bankSixes: read('bankSixes', d.bankSixes),
+      teams: read('teams', d.teams),
     );
   }
 

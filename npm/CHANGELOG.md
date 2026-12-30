@@ -2,6 +2,14 @@
 
 Minor versions match the [ludo_engine](https://pub.dev/packages/ludo_engine) Dart package: 0.4.x of either plays by the same rules.
 
+## 0.9.0
+
+- **New:** two against two, `RuleSet.teams`, off by default and for four players. Partners sit opposite each other. They can't kick each other, share squares, and go through each other's walls (two pieces of different partners don't make one). A player with every piece home moves their partner's with their rolls: moves still come from `actor`, and `movingSeat` says whose pieces they move. The first pair to bring all eight home wins and ends the game.
+- **New:** `movingSeat`, `partnerOf`, `sameSide`, `winners` and `placeOf` on a game state. `winners` and `placeOf` work for every game; use them rather than the first of `finishOrder`.
+- With `teams`, `finishOrder` stays empty until the end, `Moved` and `Captured` name the seat whose piece moved, and kicks count for the player who rolled.
+- The computer never aims at a partner, or counts them as a danger.
+- Fixtures regenerated, with three `teams` sets. Games without teams play as before.
+
 ## 0.8.0
 
 - **Change:** a wall stops its own player too. Their other pieces can land on it, to join it, but not pass it, forwards, backwards or in the home column. `RuleSet.wallsStopOwn`, **on by default**; it does nothing with `stacking` off. States saved before 0.8 carry on without it.

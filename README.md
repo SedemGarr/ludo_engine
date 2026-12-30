@@ -3,7 +3,7 @@
 The rules and computer players of [Six-Me-Ludo](https://play.google.com/store/apps/details?id=com.wayyyoutgames.six.me.ludo), as pure Dart. No Flutter, no Firebase, no dependencies: it runs in an app, on a server, in a test or on the command line.
 
 - **Immutable and deterministic.** Give it a game state and an action; get back the next state and a list of events saying what happened. The same state, action and dice always give the same result.
-- **Seventeen house rules**, from safe squares and stacking to backward captures and catch-up sixes, plus Ghanaian side kicks, home kicks and labourers.
+- **Eighteen house rules**, from safe squares and stacking to backward captures and catch-up sixes, plus Ghanaian side kicks, home kicks and labourers, and two against two.
 - **Computer players with personalities** (peaceful, average, vicious) that can shift with how the game treats them, scored with plain integers so you can tune them.
 - **Fair online play.** Every state carries a sequence number for rejecting stale actions, and everything turns into JSON and back.
 
@@ -98,6 +98,7 @@ The board is the classic 15 × 15 cross, with four colours, 0 to 3, starting 13 
 | `adaptiveAi` | on | Computer players' personalities shift with how the game treats them |
 | `hardcoreAi` | off | Computer players plan their whole hand and play the best plan, instead of a weighted pick of single moves |
 | `endWhenHumansDone` | on | The game ends once every human has finished |
+| `teams` | off | Two against two: seats opposite each other are partners. They can't kick each other, they pass each other's walls, and whoever is home first rolls for the other. Needs four seats |
 
 A six always earns another roll. With `bankSixes` it comes straight away; without, after the six is moved.
 

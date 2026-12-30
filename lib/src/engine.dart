@@ -31,6 +31,9 @@ abstract final class Engine {
     if (colours.length != seats.length || colours.any((c) => c < 0 || c >= BoardGeometry.colours)) {
       throw ArgumentError.value(seats, 'seats', 'colours must be distinct, 0–3');
     }
+    if (rules.teams && seats.length != 4) {
+      throw ArgumentError.value(seats.length, 'seats', 'two against two needs 4 players');
+    }
     final ordered = [...seats]..sort((a, b) => a.colour.compareTo(b.colour));
     return GameState(
       rules: rules,
@@ -114,14 +117,15 @@ abstract final class Engine {
     final rules = state.rules;
     final seat = state.current;
     final boss = rules.labourers ? state.labour[state.turn] : null;
+    final moving = state.seats[state.movingSeat];
     // A labourer has to earn their own six: no catch-up help.
     final assisted =
         (rules.startAssist && seat.stats.rolls == 0) ||
         (rules.catchUpAssist &&
             boss == null &&
             state.bank.isEmpty &&
-            !seat.hasPiecesInPlay &&
-            seat.pieces.contains(Progress.base));
+            !moving.hasPiecesInPlay &&
+            moving.pieces.contains(Progress.base));
     final value = assisted ? 6 : rng.nextInt(6) + 1;
     final sixes = value == 6 ? state.consecutiveSixes + 1 : 0;
 
@@ -189,8 +193,10 @@ abstract final class Engine {
       );
     }
 
-    final seatIndex = state.actor;
-    final seat = state.current;
+    final player = state.actor;
+    // Whose piece moves: a partner's, once the player's own are home.
+    final seatIndex = state.movingSeat;
+    final seat = state.seats[seatIndex];
     final labouring = state.mover != null;
     final kicks = chosen.captures.length;
     final pieces = [...seat.pieces]..[chosen.piece] = chosen.to;
@@ -200,13 +206,19 @@ abstract final class Engine {
       seatIndex,
       seat.copyWith(
         pieces: List.unmodifiable(pieces),
-        reputation: seat.reputation - kicks,
-        stats: seat.stats.copyWith(
-          kicks: seat.stats.kicks + kicks,
-          piecesHome: seat.stats.piecesHome + (reachedHome ? 1 : 0),
-        ),
+        stats: seat.stats.copyWith(piecesHome: seat.stats.piecesHome + (reachedHome ? 1 : 0)),
       ),
     );
+    if (kicks > 0) {
+      final kicker = next.seats[player];
+      next = next.replaceSeat(
+        player,
+        kicker.copyWith(
+          reputation: kicker.reputation - kicks,
+          stats: kicker.stats.copyWith(kicks: kicker.stats.kicks + kicks),
+        ),
+      );
+    }
     final left = [...state.dice]..remove(chosen.roll);
     if (!labouring) {
       final benched = _spend(state.benched, chosen.piece, chosen.roll);
@@ -215,13 +227,15 @@ abstract final class Engine {
       if (chosen.isCapture && left.isNotEmpty) {
         benched[chosen.piece] = List.unmodifiable(left);
       }
+      // The rest of the hand is for the partner's pieces now.
+      if (next.movingSeat != seatIndex) benched.clear();
       next = next.copyWith(benched: Map.unmodifiable(benched));
     }
     // Passed up for good, rather than left for a roll still in hand.
     if (!chosen.isCapture &&
         options.any((m) => m.isCapture) &&
         !_movesWith(next, left).any((m) => m.isCapture)) {
-      next = next.replaceSeat(seatIndex, _missedKick(next.seats[seatIndex]));
+      next = next.replaceSeat(player, _missedKick(next.seats[player]));
     }
     events.add(
       Moved(
@@ -275,8 +289,8 @@ abstract final class Engine {
         if (victim.hasPiecesInPlay || victim.hasFinished || labour.containsKey(victimSeat)) {
           continue;
         }
-        labour[victimSeat] = seatIndex;
-        events.add(LabourStarted(labourer: victimSeat, boss: seatIndex));
+        labour[victimSeat] = player;
+        events.add(LabourStarted(labourer: victimSeat, boss: player));
       }
       next = next.copyWith(labour: Map.unmodifiable(labour));
     }
@@ -284,7 +298,11 @@ abstract final class Engine {
     if (reachedHome) {
       events.add(ReachedHome(seat: seatIndex, piece: chosen.piece));
     }
-    if (next.seats[seatIndex].hasFinished && !next.finishOrder.contains(seatIndex)) {
+    if (next.rules.teams && next.seats[seatIndex].hasFinished) {
+      events.add(
+        PlayerFinished(seat: seatIndex, place: next.seats.where((s) => s.hasFinished).length),
+      );
+    } else if (next.seats[seatIndex].hasFinished && !next.finishOrder.contains(seatIndex)) {
       next = next.copyWith(finishOrder: List.unmodifiable([...next.finishOrder, seatIndex]));
       events.add(PlayerFinished(seat: seatIndex, place: next.finishOrder.length));
     }
@@ -300,7 +318,7 @@ abstract final class Engine {
             (rules.extraTurnOnCapture && chosen.isCapture) ||
             (rules.extraTurnOnHome && reachedHome));
 
-    if (left.isEmpty || next.finishOrder.contains(seatIndex)) {
+    if (left.isEmpty || next.finishOrder.contains(player)) {
       return _endTurn(next, events, extra: extra);
     }
     if (extra) {
@@ -309,7 +327,7 @@ abstract final class Engine {
     }
     next = next.copyWith(die: () => left.last, bank: List.unmodifiable(left.take(left.length - 1)));
     if (currentMoves(next).isEmpty) {
-      events.add(NoMoves(seat: seatIndex));
+      events.add(NoMoves(seat: player));
       return _endTurn(next, events, extra: false);
     }
     return next;
@@ -378,15 +396,24 @@ abstract final class Engine {
 
   /// Ends the game when one player is left, or (with the house rule) when no
   /// humans are left playing. The rest are ranked by how far they got.
+  /// With [RuleSet.teams] it ends when a pair is home.
   static GameState? _endIfOver(GameState state, List<GameEvent> events) {
     final active = state.activeSeats.toList();
-    final hadHumans = state.seats.any((s) => !s.isAi);
-    final humansLeft = active.any((i) => !state.seats[i].isAi);
-    final over = active.length <= 1 || (state.rules.endWhenHumansDone && hadHumans && !humansLeft);
-    if (!over) return null;
+    bool won(int seat) =>
+        state.seats[seat].hasFinished && state.seats[state.partnerOf(seat)!].hasFinished;
+    if (state.rules.teams) {
+      if (!active.any(won)) return null;
+    } else {
+      final hadHumans = state.seats.any((s) => !s.isAi);
+      final humansLeft = active.any((i) => !state.seats[i].isAi);
+      final over =
+          active.length <= 1 || (state.rules.endWhenHumansDone && hadHumans && !humansLeft);
+      if (!over) return null;
+    }
 
     final remaining = [...active]
       ..sort((a, b) {
+        if (state.rules.teams && won(a) != won(b)) return won(a) ? -1 : 1;
         final byProgress = state.seats[b].totalProgress.compareTo(state.seats[a].totalProgress);
         return byProgress != 0 ? byProgress : a.compareTo(b);
       });

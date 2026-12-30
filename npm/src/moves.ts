@@ -18,7 +18,7 @@ import {
   ringIndex,
   slideAcross,
 } from './geometry.js';
-import { type GameState, actor } from './state.js';
+import { type GameState, movingSeat, partnerOf, sameSide } from './state.js';
 
 /** Out of base onto the start square, forward along the track, or backward to capture. */
 export type MoveKind = 'leaveBase' | 'forward' | 'backward';
@@ -86,16 +86,17 @@ function wallCells(
   for (const [cell, refs] of byCell) {
     for (let s = 0; s < state.seats.length; s++) {
       if (s === seatIndex && !state.rules.wallsStopOwn) continue;
+      if (s === partnerOf(state, seatIndex)) continue;
       if (refs.filter((r) => r.seat === s).length > 1) (s === seatIndex ? own : theirs).add(cell);
     }
   }
   return { theirs, own };
 }
 
-/** Every move the player to act may make with `roll`. For all the rolls in hand, see `currentMoves`. */
+/** Every move the player to act may make with `roll`, with the pieces of `movingSeat`. For all the rolls in hand, see `currentMoves`. */
 export function legalMoves(state: GameState, roll: number): LegalMove[] {
   const rules = state.rules;
-  const seatIndex = actor(state);
+  const seatIndex = movingSeat(state);
   const seat = state.seats[seatIndex];
   const colour = seat.colour;
   const byCell = occupants(state);
@@ -104,7 +105,7 @@ export function legalMoves(state: GameState, roll: number): LegalMove[] {
   // Stopping where the roll lands instead of a side kick that slides back.
   const declined: LegalMove[] = [];
 
-  const opponentsOn = (cell: number): PieceRef[] => (byCell.get(cell) ?? []).filter((r) => r.seat !== seatIndex);
+  const opponentsOn = (cell: number): PieceRef[] => (byCell.get(cell) ?? []).filter((r) => !sameSide(state, seatIndex, r.seat));
 
   const landing = (
     to: number,
@@ -113,7 +114,12 @@ export function legalMoves(state: GameState, roll: number): LegalMove[] {
     if (to === Progress.home) return { all: [], side: [], to };
     const cell = cellOf(colour, to);
     const here = byCell.get(cell) ?? [];
-    if (!rules.stacking && here.some((r) => r.seat === seatIndex && r.piece !== movingPiece)) return null;
+    if (
+      !rules.stacking &&
+      here.some((r) => sameSide(state, seatIndex, r.seat) && !(r.seat === seatIndex && r.piece === movingPiece))
+    ) {
+      return null;
+    }
 
     const ring = ringIndex(colour, to);
     if (ring === null) return { all: rules.homeKicks ? opponentsOn(cell) : [], side: [], to };

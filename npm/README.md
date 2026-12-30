@@ -3,7 +3,7 @@
 The rules and computer players of [Six-Me-Ludo](https://play.google.com/store/apps/details?id=com.wayyyoutgames.six.me.ludo), in TypeScript. No dependencies: it runs in a browser, on a server or in a test.
 
 - **Immutable and deterministic.** Give it a game state and an action; get back the next state and a list of events saying what happened. The same state, action and dice always give the same result.
-- **Seventeen house rules**, from safe squares and stacking to backward captures and catch-up sixes, plus Ghanaian side kicks, home kicks and labourers.
+- **Eighteen house rules**, from safe squares and stacking to backward captures and catch-up sixes, plus Ghanaian side kicks, home kicks and labourers, and two against two.
 - **Computer players with personalities** (peaceful, average, vicious) that can shift with how the game treats them.
 - **Plain JSON.** States, actions and events are ordinary objects, ready to save or send.
 - **The same game as in Dart.** It replays the same recorded games as the [ludo_engine](https://pub.dev/packages/ludo_engine) package, move for move, so a Flutter app and a Node server can share one.
@@ -85,6 +85,7 @@ Pass the ones you want to `newGame`. The rest are as in `DEFAULT_RULES`, the com
 | `adaptiveAi` | on | Computer players' personalities shift with how the game treats them |
 | `hardcoreAi` | off | Computer players always take their best move instead of a weighted pick |
 | `endWhenHumansDone` | on | The game ends once every human has finished |
+| `teams` | off | Two against two: seats opposite each other are partners. They can't kick each other, they pass each other's walls, and whoever is home first rolls for the other. Needs four seats |
 
 ## Drawing the board
 
